@@ -1,0 +1,24 @@
+# Changelog
+
+## [0.1.0] - 2026-12-06
+
+First release.
+
+### Added
+
+- `App`: service lifecycle coordination with sequential startup, startup
+  rollback, endpoint monitoring, and budgeted shutdown in reverse registration
+  order; `Together` shuts a stage down in parallel.
+- Components: `Serve` for endpoints, `Drain` and `Cleanup` for initialized
+  resources (owned from registration, so a startup failure still closes them),
+  and `Hook` for startup steps.
+- Readiness: `App.Ready`, dependency checks with `App.Check` and `App.Probe`
+  (failures reported as `*CheckError`), `ReadyHandler` and `LiveHandler`.
+- `HTTP(addr, server)`, a standard-library HTTP endpoint whose `Addr` reports
+  the bound address.
+- `SignalContext`, whose `context.Cause` names the signal; a second signal
+  exits with status 128+signo.
+- Structured lifecycle errors (`*Error` with component and phase).
+- Package examples, a runnable HTTP example, and a multi-protocol journal
+  service composed with ioc and trans.
+- Requires Go 1.27 or later.
