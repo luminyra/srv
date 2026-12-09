@@ -62,6 +62,25 @@ func Example() {
 	// db closed
 }
 
+// Start an HTTP endpoint on an available port and query its liveness probe.
+func ExampleHTTP() {
+	mux := http.NewServeMux()
+	mux.Handle("GET /livez", srv.LiveHandler())
+	web := srv.HTTP("127.0.0.1:0", &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second})
+	if err := web.Start(context.Background()); err != nil {
+		panic(err)
+	}
+	defer web.Close()
+
+	resp, err := http.Get("http://" + web.Addr().String() + "/livez")
+	if err != nil {
+		panic(err)
+	}
+	defer resp.Body.Close()
+	fmt.Println(resp.Status)
+	// Output: 200 OK
+}
+
 // Components start in registration order and stop in reverse stage order.
 // Members of Together start in order but stop in parallel, as one stage that
 // finishes before the earlier stages stop.

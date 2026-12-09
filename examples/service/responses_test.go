@@ -14,9 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
-	journalv1 "github.com/luminyra/srv/examples/service/journal/v1"
-	"github.com/luminyra/trans"
+	ordersv1 "github.com/luminyra/srv/examples/service/orders/v1"
+	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/sse"
 	"github.com/luminyra/trans/ws"
 	"google.golang.org/genproto/googleapis/api/httpbody"
@@ -43,7 +42,7 @@ func assertProblem(t *testing.T, body string, status int, code, detail string) {
 	if err := json.Unmarshal([]byte(body), &decoded); err != nil || decoded != want {
 		t.Fatalf("problem = %s, decode error = %v, want %+v", body, err, want)
 	}
-	for _, private := range []string{"journal lookup outside stored entries", "invalid journal", "journal backing store", "entry_id", "limit_bytes", "stacktrace", "text_bytes"} {
+	for _, private := range []string{"order lookup outside stored orders", "invalid order", "order store is marked down", "order_id", "limit_bytes", "stacktrace", "sku_bytes"} {
 		if strings.Contains(body, private) {
 			t.Fatalf("problem exposed private information %q: %s", private, body)
 		}
@@ -58,24 +57,36 @@ func TestHTTPErrorResponses(t *testing.T) {
 		code, detail                    string
 		headers                         map[string]string
 	}{
-		{name: "unary not found", method: "GET", path: "/v1/entries/99",
-			want: 404, code: "NOT_FOUND", detail: "entry not found"},
-		{name: "unary invalid ID", method: "GET", path: "/v1/entries/bad",
+		{name: "unary not found", method: "GET", path: "/v1/orders/99",
+			want: 404, code: "NOT_FOUND", detail: "order not found"},
+		{name: "unary invalid ID", method: "GET", path: "/v1/orders/bad",
 			want: 400, code: "INVALID_ARGUMENT", detail: "id must be a positive integer"},
-		{name: "NDJSON rejected before first result", method: "GET", path: "/v1/entries:replay?after=-1",
+		{name: "NDJSON rejected before first result", method: "GET", path: "/v1/orders?after=-1",
 			want: 400, code: "INVALID_ARGUMENT", detail: "after must be a nonnegative integer"},
-		{name: "SSE rejected before first event", method: "GET", path: "/v1/entries:events",
+		{name: "SSE rejected before first event", method: "GET", path: "/v1/orders:events",
 			headers: map[string]string{"Last-Event-ID": "-1"},
 			want:    400, code: "INVALID_ARGUMENT", detail: "after must be a nonnegative integer"},
-		{name: "binary download rejected before first chunk", method: "GET", path: "/v1/entries:export?after=-1",
+		{name: "binary download rejected before first chunk", method: "GET", path: "/v1/orders:export?after=-1",
 			want: 400, code: "INVALID_ARGUMENT", detail: "after must be a nonnegative integer"},
-		{name: "NDJSON request stream rejects empty text", method: "POST", path: "/v1/entries:append",
-			media: "application/x-ndjson", body: "{\"text\":\"\"}\n",
-			want: 400, code: "INVALID_ARGUMENT", detail: "text must contain 1 to 256 bytes"},
-		{name: "raw upload exceeds the journal quota", method: "POST", path: "/v1/attachments:inspect",
-			media: "application/octet-stream", body: strings.Repeat("x", (1<<20)+1),
-			want: 429, code: "RESOURCE_EXHAUSTED", detail: "attachment exceeds 1 MiB"},
-		{name: "WebSocket handshake without upgrade", method: "GET", path: "/v1/entries:session",
+		{name: "NDJSON request stream rejects empty SKU", method: "POST", path: "/v1/orders:batchCreate",
+			media: "application/x-ndjson", body: `{"sku":"","customer":"alice","quantity":1}`,
+			want: 400, code: "INVALID_ARGUMENT", detail: "sku must contain 1 to 256 bytes without tabs or line breaks"},
+		{name: "NDJSON request stream rejects a tab in the SKU", method: "POST", path: "/v1/orders:batchCreate",
+			media: "application/x-ndjson", body: `{"sku":"SKU-TEA\tSKU-MUG","customer":"alice","quantity":1}`,
+			want: 400, code: "INVALID_ARGUMENT", detail: "sku must contain 1 to 256 bytes without tabs or line breaks"},
+		{name: "NDJSON request stream rejects a missing customer", method: "POST", path: "/v1/orders:batchCreate",
+			media: "application/x-ndjson", body: `{"sku":"SKU-TEA","quantity":1}`,
+			want: 400, code: "INVALID_ARGUMENT", detail: "customer is required"},
+		{name: "NDJSON request stream rejects a blank customer", method: "POST", path: "/v1/orders:batchCreate",
+			media: "application/x-ndjson", body: `{"sku":"SKU-TEA","customer":"  ","quantity":1}`,
+			want: 400, code: "INVALID_ARGUMENT", detail: "customer is required"},
+		{name: "NDJSON request stream rejects a missing quantity", method: "POST", path: "/v1/orders:batchCreate",
+			media: "application/x-ndjson", body: `{"sku":"SKU-TEA","customer":"alice"}`,
+			want: 400, code: "INVALID_ARGUMENT", detail: "quantity must be positive"},
+		{name: "NDJSON request stream rejects a negative quantity", method: "POST", path: "/v1/orders:batchCreate",
+			media: "application/x-ndjson", body: `{"sku":"SKU-TEA","customer":"alice","quantity":-1}`,
+			want: 400, code: "INVALID_ARGUMENT", detail: "quantity must be positive"},
+		{name: "WebSocket handshake without upgrade", method: "GET", path: "/v1/orders:session",
 			want: 400, code: "INVALID_ARGUMENT", detail: "Bad Request"},
 		{name: "plain HTTP handler uses the gateway writer", method: "POST", path: "/demo/dependency/unknown",
 			want: 400, code: "INVALID_ARGUMENT", detail: "use up or down"},
@@ -91,45 +102,45 @@ func TestHTTPErrorResponses(t *testing.T) {
 	}
 }
 
-func TestJournalResponseAcrossHTTPAndGRPC(t *testing.T) {
+func TestOrderResponseAcrossHTTPAndGRPC(t *testing.T) {
 	r := launch(t, testConfig(), nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	client := journalv1.NewJournalServiceClient(r.grpcClient(t))
-	entry, err := client.Get(ctx, &journalv1.GetRequest{Id: "1"})
+	client := ordersv1.NewOrderServiceClient(r.grpcClient(t))
+	order, err := client.GetOrder(ctx, &ordersv1.GetOrderRequest{Id: "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := r.request(t, "GET", "/v1/entries/1", "", "", nil, 200)
-	var decoded journalv1.Entry
-	if err := protojson.Unmarshal([]byte(body), &decoded); err != nil || !proto.Equal(entry, &decoded) {
-		t.Fatalf("HTTP = %s, native gRPC = %v, decode error = %v", body, entry, err)
+	body, _ := r.request(t, "GET", "/v1/orders/1", "", "", nil, 200)
+	var decoded ordersv1.Order
+	if err := protojson.Unmarshal([]byte(body), &decoded); err != nil || !proto.Equal(order, &decoded) {
+		t.Fatalf("HTTP = %s, native gRPC = %v, decode error = %v", body, order, err)
 	}
 
-	body, headers := r.request(t, "GET", "/v1/entries/99", "", "", nil, 404)
+	body, headers := r.request(t, "GET", "/v1/orders/99", "", "", nil, 404)
 	if headers.Get("Content-Type") != "application/problem+json" {
 		t.Fatalf("unexpected error Content-Type: %v", headers)
 	}
-	assertProblem(t, body, 404, "NOT_FOUND", "entry not found")
-	_, err = client.Get(ctx, &journalv1.GetRequest{Id: "99"})
-	wantStatus(t, err, codes.NotFound, "entry not found")
-	requireSameReason(t, body, err, "ENTRY_NOT_FOUND", "https://journal.luminyra.dev/problems/entry-not-found")
-	session, err := client.Session(ctx)
+	assertProblem(t, body, 404, "NOT_FOUND", "order not found")
+	_, err = client.GetOrder(ctx, &ordersv1.GetOrderRequest{Id: "99"})
+	wantStatus(t, err, codes.NotFound, "order not found")
+	requireSameReason(t, body, err, "ORDER_NOT_FOUND", "https://orders.example.com/problems/order-not-found")
+	session, err := client.OrderSession(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Send(&journalv1.AppendRequest{Text: " "}); err != nil {
+	if err := session.Send(&ordersv1.CreateOrderRequest{Sku: " ", Customer: "alice", Quantity: 1}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = session.Recv()
-	wantStatus(t, err, codes.InvalidArgument, "text must contain 1 to 256 bytes")
+	wantStatus(t, err, codes.InvalidArgument, "sku must contain 1 to 256 bytes without tabs or line breaks")
 
 	r.request(t, "POST", "/demo/dependency/down", "", "", nil, 204)
-	body, _ = r.request(t, "GET", "/v1/entries/1", "", "", nil, 503)
-	assertProblem(t, body, 503, "UNAVAILABLE", "journal is offline")
-	_, err = client.Get(ctx, &journalv1.GetRequest{Id: "1"})
-	wantStatus(t, err, codes.Unavailable, "journal is offline")
-	requireSameReason(t, body, err, "JOURNAL_OFFLINE", "https://journal.luminyra.dev/problems/journal-offline")
+	body, _ = r.request(t, "GET", "/v1/orders/1", "", "", nil, 503)
+	assertProblem(t, body, 503, "UNAVAILABLE", "order store is offline")
+	_, err = client.GetOrder(ctx, &ordersv1.GetOrderRequest{Id: "1"})
+	wantStatus(t, err, codes.Unavailable, "order store is offline")
+	requireSameReason(t, body, err, "ORDER_STORE_OFFLINE", "https://orders.example.com/problems/order-store-offline")
 }
 
 func requireSameReason(t *testing.T, body string, grpcErr error, reason, wantType string) {
@@ -139,8 +150,8 @@ func requireSameReason(t *testing.T, body string, grpcErr error, reason, wantTyp
 		t.Fatalf("gRPC details = %v, want one ErrorInfo", details)
 	}
 	info, ok := details[0].(*errdetails.ErrorInfo)
-	if !ok || info.GetDomain() != "journal.luminyra.dev" || info.GetReason() != reason || len(info.GetMetadata()) != 0 {
-		t.Fatalf("gRPC ErrorInfo = %v, want journal.luminyra.dev/%s and no private metadata", details[0], reason)
+	if !ok || info.GetDomain() != "orders.example.com" || info.GetReason() != reason || len(info.GetMetadata()) != 0 {
+		t.Fatalf("gRPC ErrorInfo = %v, want orders.example.com/%s and no private metadata", details[0], reason)
 	}
 	httpInfo := requireHTTPReason(t, body, wantType)
 	if !proto.Equal(info, httpInfo) {
@@ -178,22 +189,25 @@ func wantStatus(t *testing.T, err error, code codes.Code, message string) {
 
 func TestWebSocketErrorAfterUpgrade(t *testing.T) {
 	r := launch(t, testConfig(), nil)
-	url := "ws" + strings.TrimPrefix(r.base, "http") + "/v1/entries:session"
+	url := "ws" + strings.TrimPrefix(r.base, "http") + "/v1/orders:session"
+	invalidOrder, err := proto.Marshal(&ordersv1.CreateOrderRequest{Sku: " ", Customer: "alice", Quantity: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, subprotocol string
-		frame             int
+		frame             ws.MessageType
 		payload           []byte
 	}{
-		{"JSON", "", websocket.TextMessage, []byte(`{"text":" "}`)},
-		// The binary payload encodes an AppendRequest whose text is a space.
-		{"Protobuf", trans.ProtobufSubprotocol, websocket.BinaryMessage, []byte{0x0a, 0x01, ' '}},
+		{"JSON", "", ws.Text, []byte(`{"sku":" ","customer":"alice","quantity":1}`)},
+		{"Protobuf", rest.ProtobufSubprotocol, ws.Binary, invalidOrder},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dialer := websocket.Dialer{HandshakeTimeout: time.Second}
+			dialer := ws.Dialer{HandshakeTimeout: time.Second}
 			if tc.subprotocol != "" {
 				dialer.Subprotocols = []string{tc.subprotocol}
 			}
-			socket, response, err := dialer.DialContext(t.Context(), url, nil)
+			socket, response, err := dialer.Dial(t.Context(), url)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -208,37 +222,36 @@ func TestWebSocketErrorAfterUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, _, err = socket.ReadMessage()
-			var closed *websocket.CloseError
-			if !errors.As(err, &closed) || closed.Code != websocket.CloseInternalServerErr || closed.Text != "stream failed" {
+			if closed, ok := errors.AsType[*ws.CloseError](err); !ok || closed.Code != ws.CloseInternalError || closed.Reason != "stream failed" {
 				t.Fatalf("close = %v, want 1011 stream failed", err)
 			}
 		})
 	}
 }
 
-type interruptedReplay struct {
-	journalv1.UnimplementedJournalServiceServer
+type interruptedOrderList struct {
+	ordersv1.UnimplementedOrderServiceServer
 }
 
-func (interruptedReplay) Replay(_ *journalv1.ReplayRequest, stream grpc.ServerStreamingServer[journalv1.Entry]) error {
-	if err := stream.Send(&journalv1.Entry{Id: "1", Text: "first entry"}); err != nil {
+func (interruptedOrderList) ListOrders(_ *ordersv1.ListOrdersRequest, stream grpc.ServerStreamingServer[ordersv1.Order]) error {
+	if err := stream.Send(&ordersv1.Order{Id: "1", Customer: "alice", Sku: "SKU-TEA", Quantity: 2, Status: "PAID"}); err != nil {
 		return err
 	}
-	return journalUnavailable()
+	return orderStoreUnavailable()
 }
 
-func (interruptedReplay) Export(_ *journalv1.ReplayRequest, stream grpc.ServerStreamingServer[httpbody.HttpBody]) error {
-	if err := stream.Send(&httpbody.HttpBody{ContentType: "text/plain", Data: []byte("first entry\n")}); err != nil {
+func (interruptedOrderList) ExportOrders(_ *ordersv1.ListOrdersRequest, stream grpc.ServerStreamingServer[httpbody.HttpBody]) error {
+	if err := stream.Send(&httpbody.HttpBody{ContentType: "text/csv; charset=utf-8", Data: []byte(csvHeader)}); err != nil {
 		return err
 	}
-	return journalUnavailable()
+	return orderStoreUnavailable()
 }
 
 func TestFailuresAfterHTTPStreamStarts(t *testing.T) {
 	server := grpc.NewServer()
 	t.Cleanup(server.Stop)
-	gateway := trans.NewGateway(server, trans.Options{SSE: &sse.Server{Logger: slog.New(slog.DiscardHandler)}, WebSocket: &ws.Server{}})
-	if err := journalv1.RegisterJournalServiceTrans(gateway, interruptedReplay{}); err != nil {
+	gateway := rest.New(server, rest.Options{SSE: &sse.Server{Logger: slog.New(slog.DiscardHandler)}, WebSocket: &ws.Server{}})
+	if err := ordersv1.RegisterOrderServiceTrans(gateway, interruptedOrderList{}); err != nil {
 		t.Fatal(err)
 	}
 	web := httptest.NewServer(gateway)
@@ -247,7 +260,7 @@ func TestFailuresAfterHTTPStreamStarts(t *testing.T) {
 	client.Timeout = 2 * time.Second
 
 	t.Run("NDJSON sends a terminal problem line", func(t *testing.T) {
-		res, err := client.Get(web.URL + "/v1/entries:replay")
+		res, err := client.Get(web.URL + "/v1/orders")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,22 +274,22 @@ func TestFailuresAfterHTTPStreamStarts(t *testing.T) {
 			t.Fatalf("expected one result and one error, got %q", data)
 		}
 		requireContains(t, lines[0], `"result"`)
-		requireContains(t, lines[0], "first entry")
+		requireContains(t, lines[0], "SKU-TEA")
 		var terminal struct {
 			Error json.RawMessage `json:"error"`
 		}
 		if err := json.Unmarshal([]byte(lines[1]), &terminal); err != nil {
 			t.Fatal(err)
 		}
-		assertProblem(t, string(terminal.Error), 503, "UNAVAILABLE", "journal is offline")
-		info := requireHTTPReason(t, string(terminal.Error), "https://journal.luminyra.dev/problems/journal-offline")
-		if info.GetReason() != "JOURNAL_OFFLINE" || info.GetDomain() != "journal.luminyra.dev" {
+		assertProblem(t, string(terminal.Error), 503, "UNAVAILABLE", "order store is offline")
+		info := requireHTTPReason(t, string(terminal.Error), "https://orders.example.com/problems/order-store-offline")
+		if info.GetReason() != "ORDER_STORE_OFFLINE" || info.GetDomain() != "orders.example.com" {
 			t.Fatalf("unexpected terminal ErrorInfo: %v", info)
 		}
 	})
 
 	t.Run("SSE ends after its last event", func(t *testing.T) {
-		res, err := client.Get(web.URL + "/v1/entries:events")
+		res, err := client.Get(web.URL + "/v1/orders:events")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -286,19 +299,19 @@ func TestFailuresAfterHTTPStreamStarts(t *testing.T) {
 			t.Fatalf("status=%d body=%q err=%v", res.StatusCode, data, err)
 		}
 		body := string(data)
-		if strings.Count(body, "data: ") != 1 || !strings.Contains(body, "id: 1") || !strings.Contains(body, "first entry") {
+		if strings.Count(body, "data: ") != 1 || !strings.Contains(body, "id: 1") || !strings.Contains(body, "SKU-TEA") {
 			t.Fatalf("unexpected SSE events: %q", body)
 		}
 	})
 
 	t.Run("raw download ends with a truncated response", func(t *testing.T) {
-		res, err := client.Get(web.URL + "/v1/entries:export")
+		res, err := client.Get(web.URL + "/v1/orders:export")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer res.Body.Close()
 		data, err := io.ReadAll(res.Body)
-		if !errors.Is(err, io.ErrUnexpectedEOF) || res.StatusCode != http.StatusOK || string(data) != "first entry\n" {
+		if !errors.Is(err, io.ErrUnexpectedEOF) || res.StatusCode != http.StatusOK || string(data) != csvHeader {
 			t.Fatalf("status=%d body=%q err=%v, want an interrupted download", res.StatusCode, data, err)
 		}
 	})

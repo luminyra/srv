@@ -1,3 +1,5 @@
+<img align="right" src="https://images.luminyra.dev/luminyra/github/srv/logo.webp" alt="A brass rod links three colored keys on a stepped blue base beside a small status light." width="96" height="96">
+
 # srv
 
 `srv` coordinates the lifecycle of a Go service. It starts components in
@@ -6,6 +8,10 @@ down in reverse dependency order. It requires Go 1.27. Besides the standard
 library it depends only on [conc](https://pkg.go.dev/github.com/luminyra/conc),
 whose `Singleflight` shares in-flight dependency checks; it pulls in no
 third-party Go modules.
+
+<p align="center">
+  <img src="https://images.luminyra.dev/luminyra/github/srv/cover.webp" alt="Three keys of cream, teal and coral joined by a brass bar on a blue base, beside a teal status light." width="640">
+</p>
 
 ```sh
 go get github.com/luminyra/srv
@@ -22,6 +28,7 @@ func main() {
 
 	app := srv.New(srv.Config{DrainDelay: 5 * time.Second})
 	mux := http.NewServeMux()
+	mux.Handle("GET /startz", app.StartedHandler())
 	mux.Handle("GET /readyz", app.ReadyHandler())
 	mux.Handle("GET /livez", srv.LiveHandler())
 	mux.Handle("/", newHandler(db))
@@ -44,19 +51,31 @@ func main() {
 `web.Addr()` after startup to learn the port. Runnable versions of this and of
 `Together` and `Probe` are in the [package examples](example_test.go).
 
+<p align="center">
+  <a href="https://images.luminyra.dev/luminyra/github/srv/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/srv/demo.webp" alt="Startup prepares shared resources, starts gRPC and the HTTP gateway, then publishes readiness. Shutdown withdraws readiness, drains the gateway and gRPC, then releases shared resources." width="760"></a>
+</p>
+
 ## Run the HTTP example
 
 ```sh
 make examples
 ```
 
-The [example](examples/http/main.go) listens on `127.0.0.1:8080`. Request
-`/readyz` for readiness and `/livez` for liveness. Press Ctrl+C to start
+The [example](examples/http/main.go) listens on `127.0.0.1:8080`.
+`GET /v1/orders/{id}` looks up one of two orders in memory. From a second terminal:
+
+```sh
+curl -s http://127.0.0.1:8080/v1/orders/1  # alice, 2 × SKU-TEA, PAID
+curl -s http://127.0.0.1:8080/v1/orders/2  # bob, 1 × SKU-MUG, SHIPPED
+curl -i http://127.0.0.1:8080/v1/orders/99 # 404 with {"error":"order not found"}
+```
+
+Use `/readyz` for readiness and `/livez` for liveness. Press Ctrl+C to start
 shutdown. A second interrupt during shutdown exits with status 130
 (128+signo, as shells report it), and `context.Cause` of the signal context
 names the signal that started shutdown.
 
-The [multi-protocol journal service](examples/service/README.md) exercises native
+The [multi-protocol order service](examples/service/README.md) exercises native
 gRPC, HTTP and streaming HTTP, SSE, and WebSocket alongside readiness, rollback,
 and forced shutdown. Its dependencies live in a separate example module.
 
@@ -69,6 +88,9 @@ and forced shutdown. Its dependencies live in a separate example module.
   the app when they are registered, so they are released even if startup fails
   before reaching their stage.
 - Use `Hook` to pair a startup step with an optional shutdown function.
+- Use `Worker` for a function that runs until its context is canceled. An early
+  return stops the app with a `PhaseRun` error. Its shutdown stage cancels the
+  function and waits within the stage budget.
 - Use `Together` for components that can shut down in parallel. Their
   startup still follows registration order.
 
@@ -78,6 +100,16 @@ registered `Drain` and `Cleanup` components. If an endpoint exits early, the app
 and returns an error for that endpoint.
 Use `errors.AsType[*srv.Error]` for the component and phase and `errors.Is`
 to match the original error.
+
+Set `Config.StartTimeout` to bound each startup step. The default is unlimited.
+A timed-out step receives a canceled context and triggers rollback with a
+`PhaseStart` error wrapping `context.DeadlineExceeded`. `StartedHandler` serves
+503 until startup succeeds, then 200 through shutdown.
+
+`Config.OnEvent` receives synchronous notifications for component startup,
+readiness, shutdown, failed dependency checks, and completion. Use
+`Event.Duration` to measure startup steps and shutdown stages. The callback
+must return promptly and handle concurrent checks. The app logs callback panics.
 
 `Ready` reports lifecycle readiness only and runs no checks. `Probe` and
 `ReadyHandler` also run the dependency checks registered with `Check`, each
@@ -98,7 +130,7 @@ reservation. If a component's `Shutdown` fails, by timing out or by returning
 an error early, the app attempts its optional `Close`. A blocked `Close` can outlive the app's wait for it. The app reports the
 timeout and continues cleanup.
 
-The [application example in DESIGN.md](DESIGN.md#2-使用方式) shows how to
+The [order service example](examples/service/main.go) shows how to
 register a `trans.Endpoint`, gateway, and `ioc` container, and how to inject a
 logger backed by [sl](https://github.com/luminyra/sl) through `Config.Logger`.
 This lets the application share its log formatting and redaction policies with
