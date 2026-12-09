@@ -4,7 +4,7 @@ COVER_MIN ?= 95
 export GOWORK := off
 
 .DEFAULT_GOAL := help
-.PHONY: help fmt fmt-check tidy vet test race cover examples check
+.PHONY: help fmt fmt-check tidy vet test race cover examples service check
 
 help: ## List the available targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-10s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -15,8 +15,14 @@ fmt: ## Format Go files
 fmt-check: ## Check Go formatting
 	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
 
+ifeq ($(GOWORK),off)
+TIDY = $(GO) mod tidy -diff
+else
+TIDY = python3 "$(CURDIR)/scripts/check-tidy.py" "$(GO)"
+endif
+
 tidy: ## Check go.mod and go.sum
-	$(GO) mod tidy -diff
+	$(TIDY)
 
 vet: ## Run go vet
 	$(GO) vet ./...
@@ -37,4 +43,8 @@ cover: ## Run shuffled race tests and enforce the library coverage threshold
 examples: ## Start the HTTP example
 	$(GO) run ./examples/http
 
-check: fmt-check tidy vet cover ## Run the same checks as CI
+service: ## Check the multi-protocol order service, including its integration tests
+	cd examples/service && $(TIDY) && $(GO) vet -tags=integration ./... && \
+		$(GO) test -race -count=1 -shuffle=on -tags=integration ./...
+
+check: fmt-check tidy vet cover service ## Run the same checks as CI

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/luminyra/conc"
+	"github.com/luminyra/errs"
 )
 
 // CheckError reports a failed dependency check. Probe returns one per failing
@@ -41,10 +42,14 @@ type dependencyCheck struct {
 // run joins the in-flight invocation of c or starts one. The flight's work
 // context is the app's run context, so Stop cancels running checks and keeps
 // new ones from starting. Canceling ctx ends only this caller's wait.
-func (c *dependencyCheck) run(ctx context.Context, flight *conc.Singleflight[string, struct{}], timeout time.Duration) error {
+func (c *dependencyCheck) run(ctx context.Context, flight *conc.Singleflight[string, struct{}], timeout time.Duration, emit func(Event)) error {
 	deadline := time.Now().Add(timeout)
 	_, err := flight.Do(ctx, c.name, func(work context.Context) (struct{}, error) {
-		return struct{}{}, c.runCheck(work, deadline)
+		err := c.runCheck(work, deadline)
+		if err != nil && work.Err() == nil {
+			emit(Event{Kind: EventCheckFailed, Component: c.name, Err: err})
+		}
+		return struct{}{}, err
 	})
 	if waitErr := ctx.Err(); waitErr != nil {
 		return waitErr
@@ -89,13 +94,12 @@ func (c *dependencyCheck) runCheck(work context.Context, deadline time.Time) err
 }
 
 // invoke turns a panicking check into a failure instead of crashing the process.
+// The failure keeps the stack of the panic for logs.
 func (c *dependencyCheck) invoke(ctx context.Context) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
-		}
-	}()
-	return c.fn(ctx)
+	if p := errs.Recover(func() { err = c.fn(ctx) }); p != nil {
+		return p
+	}
+	return err
 }
 
 // Check registers a named dependency check. It panics if name is empty or
@@ -145,7 +149,7 @@ func (a *App) probe(ctx context.Context) ([]string, error) {
 	results := make([]error, len(checks))
 	for i, check := range checks {
 		group.Go(func() {
-			results[i] = check.run(ctx, flight, a.cfg.CheckTimeout)
+			results[i] = check.run(ctx, flight, a.cfg.CheckTimeout, a.emit)
 		})
 	}
 	group.Wait()
@@ -180,6 +184,18 @@ func (a *App) ReadyHandler() http.Handler {
 		default:
 			http.Error(w, strings.Join(failed, "\n"), http.StatusServiceUnavailable)
 		}
+	})
+}
+
+// StartedHandler returns a startup probe. It serves 503 until every startup
+// step completes, then serves 200 throughout the rest of the app's lifetime.
+func (a *App) StartedHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !a.startupComplete.Load() {
+			http.Error(w, "not started", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
 	})
 }
 

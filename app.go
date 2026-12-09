@@ -12,6 +12,11 @@ import (
 
 // Config controls lifecycle timeouts and logging.
 type Config struct {
+	// StartTimeout bounds each endpoint or hook startup step. Zero disables the limit.
+	StartTimeout time.Duration
+	// OnEvent synchronously observes lifecycle transitions. It must return
+	// promptly and be safe for concurrent calls from dependency checks.
+	OnEvent func(Event)
 	// DrainDelay is the time to let load balancers observe withdrawal of readiness.
 	DrainDelay time.Duration
 	// ShutdownTimeout bounds shutdown, including DrainDelay. The default is 30 seconds.
@@ -30,18 +35,19 @@ type Config struct {
 type App struct {
 	cfg Config
 
-	mu       sync.Mutex
-	stages   [][]Component
-	names    map[string]struct{}
-	checks   []*dependencyCheck
-	started  bool
-	stopped  bool
-	closing  bool
-	runCtx   context.Context
-	flight   *conc.Singleflight[string, struct{}] // shares in-flight checks by name
-	cancel   context.CancelFunc
-	failures []error
-	ready    atomic.Bool
+	mu              sync.Mutex
+	stages          [][]Component
+	names           map[string]struct{}
+	checks          []*dependencyCheck
+	started         bool
+	stopped         bool
+	closing         bool
+	runCtx          context.Context
+	flight          *conc.Singleflight[string, struct{}] // shares in-flight checks by name
+	cancel          context.CancelFunc
+	failures        []error
+	ready           atomic.Bool
+	startupComplete atomic.Bool
 }
 
 // New creates an app with the supplied configuration and fills in defaults.
@@ -131,9 +137,11 @@ func (a *App) Run(ctx context.Context) error {
 	stages, startErr := a.start(runCtx)
 	a.mu.Lock()
 	running := startErr == nil && runCtx.Err() == nil
+	a.startupComplete.Store(running)
 	a.ready.Store(running)
 	a.mu.Unlock()
 	if running {
+		a.emit(Event{Kind: EventReady})
 		a.cfg.Logger.Info("service ready")
 		a.run(runCtx, stages)
 	}
@@ -148,11 +156,14 @@ func (a *App) Run(ctx context.Context) error {
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.ShutdownTimeout)
 	defer cancelShutdown()
+	a.emit(Event{Kind: EventStopping, Err: startErr})
 	a.cfg.Logger.Info("shutdown started", "phase", PhaseShutdown)
 	failures = append(failures, startErr, a.withdrawReadiness(shutdownCtx, stages))
 	failures = append(failures, a.shutdown(shutdownCtx, stages, running))
 	a.cfg.Logger.Info("shutdown complete", "phase", PhaseShutdown)
-	return joinErrors(failures...)
+	err := joinErrors(failures...)
+	a.emit(Event{Kind: EventDone, Err: err})
+	return err
 }
 
 type startedComponent struct {
@@ -171,11 +182,13 @@ func (a *App) start(ctx context.Context) ([][]startedComponent, error) {
 				if startErr != nil || ctx.Err() != nil {
 					continue
 				}
+				begin := time.Now()
 				ok, err := a.startComponent(ctx, component)
 				if !ok {
 					startErr = err
 					continue
 				}
+				a.emit(Event{Kind: EventStarted, Component: component.name, Duration: time.Since(begin)})
 			}
 			member := startedComponent{Component: component}
 			if member.setReady != nil {
@@ -202,7 +215,12 @@ func (a *App) startComponent(ctx context.Context, c Component) (bool, error) {
 	if c.start == nil {
 		return true, nil
 	}
-	err := c.start(ctx)
+	var err error
+	if a.cfg.StartTimeout > 0 {
+		err = a.startTimed(ctx, c)
+	} else {
+		err = c.start(ctx)
+	}
 	switch {
 	case err == nil:
 		return true, nil
@@ -211,6 +229,36 @@ func (a *App) startComponent(ctx context.Context, c Component) (bool, error) {
 		return false, nil
 	default:
 		return false, a.componentError(c.name, PhaseStart, err)
+	}
+}
+
+// startTimed bounds even a step that ignores cancellation. If that step later
+// succeeds, it owns the late resource until it can release it.
+func (a *App) startTimed(ctx context.Context, c Component) error {
+	step, cancel := context.WithTimeout(ctx, a.cfg.StartTimeout)
+	defer cancel()
+	result := make(chan error)
+	go func() {
+		err := c.start(step)
+		if step.Err() == nil {
+			select {
+			case result <- err:
+				return
+			case <-step.Done():
+			}
+		}
+		if err == nil && c.shutdown != nil {
+			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.ShutdownTimeout)
+			defer stop()
+			end, _ := cleanup.Deadline()
+			a.shutdownComponent(cleanup, cleanup, end, startedComponent{Component: c})
+		}
+	}()
+	select {
+	case err := <-result:
+		return err
+	case <-step.Done():
+		return step.Err()
 	}
 }
 

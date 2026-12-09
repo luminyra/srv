@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -40,6 +41,13 @@ func (a *App) shutdown(ctx context.Context, stages [][]startedComponent, running
 		stageErr := a.shutdownStage(stageCtx, ctx, forceEnd, stage)
 		cancel()
 		failures = append(failures, stageErr)
+		if a.cfg.OnEvent != nil {
+			names := make([]string, len(stage))
+			for i, c := range stage {
+				names[i] = c.name
+			}
+			a.emit(Event{Kind: EventStopped, Component: strings.Join(names, ", "), Duration: time.Since(now), Err: stageErr})
+		}
 	}
 	return joinErrors(failures...)
 }
