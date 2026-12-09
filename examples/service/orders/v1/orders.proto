@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package orders.v1;
+
+import "google/api/annotations.proto";
+import "google/api/httpbody.proto";
+import "trans/v1/binding.proto";
+
+option go_package = "github.com/luminyra/srv/examples/service/orders/v1;ordersv1";
+
+service OrderService {
+  rpc GetOrder(GetOrderRequest) returns (Order) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/orders/{id}"};
+  }
+
+  rpc ListOrders(ListOrdersRequest) returns (stream Order) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/orders"};
+    option (trans.v1.sse) = {
+      path: "/v1/orders:events"
+      id_field: "id"
+      resume_field: "after"
+    };
+  }
+
+  rpc CreateOrders(stream CreateOrderRequest) returns (CreateOrdersResponse) {
+    option (google.api.http) = {post: "/v1/orders:batchCreate", body: "*"};
+  }
+
+  rpc OrderSession(stream CreateOrderRequest) returns (stream Order) {
+    option (trans.v1.ws) = {path: "/v1/orders:session"};
+  }
+
+  rpc UploadShipmentLabel(stream google.api.HttpBody) returns (UploadShipmentLabelResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {post: "/v1/shipments:uploadLabel", body: "*"};
+  }
+
+  rpc ExportOrders(ListOrdersRequest) returns (stream google.api.HttpBody) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/orders:export"};
+  }
+}
+
+message GetOrderRequest {
+  string id = 1;
+}
+
+message ListOrdersRequest {
+  string after = 1;
+}
+
+message Order {
+  string id = 1;
+  string sku = 2;
+  string customer = 3;
+  int32 quantity = 4;
+  string status = 5;
+}
+
+message CreateOrderRequest {
+  string sku = 1;
+  string customer = 2;
+  int32 quantity = 3;
+}
+
+message CreateOrdersResponse {
+  int32 count = 1;
+}
+
+message UploadShipmentLabelResponse {
+  int32 size_bytes = 1;
+  string content_type = 2;
+}

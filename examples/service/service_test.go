@@ -4,8 +4,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,13 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/luminyra/srv"
-	journalv1 "github.com/luminyra/srv/examples/service/journal/v1"
-	"github.com/luminyra/trans"
+	ordersv1 "github.com/luminyra/srv/examples/service/orders/v1"
+	"github.com/luminyra/trans/rest"
+	"github.com/luminyra/trans/ws"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -156,78 +157,96 @@ func requireContains(t *testing.T, text, want string) {
 	}
 }
 
-func TestJournalHTTPAndNativeGRPC(t *testing.T) {
+const csvHeader = "id,customer,sku,quantity,status\r\n"
+
+func requireOrderJSON(t *testing.T, payload []byte, want *ordersv1.Order) {
+	t.Helper()
+	var got ordersv1.Order
+	if err := protojson.Unmarshal(payload, &got); err != nil || !proto.Equal(&got, want) {
+		t.Fatalf("order = %s, decode error = %v, want %v", payload, err, want)
+	}
+}
+
+func TestOrderHTTPAndNativeGRPC(t *testing.T) {
 	r := launch(t, testConfig(), nil)
-	body, _ := r.request(t, "GET", "/v1/entries/1", "", "", nil, 200)
-	requireContains(t, body, "journal initialized")
-	body, _ = r.request(t, "GET", "/v1/entries/99", "", "", nil, 404)
+	body, _ := r.request(t, "GET", "/v1/orders/1", "", "", nil, 200)
+	requireOrderJSON(t, []byte(body), &ordersv1.Order{Id: "1", Customer: "alice", Sku: "SKU-TEA", Quantity: 2, Status: "PAID"})
+	body, _ = r.request(t, "GET", "/v1/orders/2", "", "", nil, 200)
+	requireOrderJSON(t, []byte(body), &ordersv1.Order{Id: "2", Customer: "bob", Sku: "SKU-MUG", Quantity: 1, Status: "SHIPPED"})
+	body, _ = r.request(t, "GET", "/v1/orders/99", "", "", nil, 404)
 	requireContains(t, body, "NOT_FOUND")
 
-	body, _ = r.request(t, "POST", "/v1/entries:append", "application/x-ndjson",
-		"{\"text\":\"from HTTP 1\"}\n{\"text\":\"from HTTP 2\"}\n", nil, 200)
+	body, _ = r.request(t, "POST", "/v1/orders:batchCreate", "application/x-ndjson",
+		`{"sku":"SKU-CUP","customer":"alice","quantity":2}
+{"sku":"SKU-POT","customer":"carol","quantity":3}
+`, nil, 200)
 	requireContains(t, body, `"count":2`)
-	body, header := r.request(t, "GET", "/v1/entries:replay?after=3", "", "", nil, 200)
+	body, header := r.request(t, "GET", "/v1/orders?after=3", "", "", nil, 200)
 	requireContains(t, header.Get("Content-Type"), "application/x-ndjson")
-	requireContains(t, body, "from HTTP 2")
+	want := &ordersv1.Order{Id: "4", Customer: "carol", Sku: "SKU-POT", Quantity: 3, Status: "PENDING"}
+	var record struct{ Result json.RawMessage }
+	if err := json.Unmarshal([]byte(body), &record); err != nil {
+		t.Fatal(err)
+	}
+	requireOrderJSON(t, record.Result, want)
 
-	body, header = r.request(t, "GET", "/v1/entries:events", "", "",
+	body, header = r.request(t, "GET", "/v1/orders:events", "", "",
 		map[string]string{"Last-Event-ID": "3"}, 200)
 	requireContains(t, header.Get("Content-Type"), "text/event-stream")
-	requireContains(t, body, "id: 4")
-	requireContains(t, body, "from HTTP 2")
-	if strings.Contains(body, "id: 3") {
-		t.Fatalf("SSE replay included the resume cursor: %s", body)
+	id, data, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	if id != "id: 4" || !strings.HasPrefix(data, "data: ") {
+		t.Fatalf("unexpected resumed event: %q", body)
+	}
+	requireOrderJSON(t, []byte(strings.TrimPrefix(data, "data: ")), want)
+
+	body, header = r.request(t, "GET", "/v1/orders:export?after=3", "", "", nil, 200)
+	if header.Get("Content-Type") != "text/csv; charset=utf-8" || body != csvHeader+"4,carol,SKU-POT,3,PENDING\r\n" {
+		t.Fatalf("CSV export: content-type=%q body=%q", header.Get("Content-Type"), body)
 	}
 
-	body, _ = r.request(t, "POST", "/v1/attachments:inspect", "application/octet-stream", "\x00\xffdemo", nil, 200)
-	requireContains(t, body, `"bytes":6`)
-	body, header = r.request(t, "GET", "/v1/entries:export?after=3", "", "", nil, 200)
-	requireContains(t, header.Get("Content-Type"), "text/plain")
-	if body != "4\tfrom HTTP 2\n" {
-		t.Fatalf("raw export = %q", body)
-	}
-
-	client := journalv1.NewJournalServiceClient(r.grpcClient(t))
+	client := ordersv1.NewOrderServiceClient(r.grpcClient(t))
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	entry, err := client.Get(ctx, &journalv1.GetRequest{Id: "4"})
-	if err != nil || entry.GetText() != "from HTTP 2" {
-		t.Fatalf("gRPC Get: entry=%v err=%v", entry, err)
+	order, err := client.GetOrder(ctx, &ordersv1.GetOrderRequest{Id: "4"})
+	if err != nil || !proto.Equal(order, want) {
+		t.Fatalf("gRPC GetOrder: order=%v err=%v, want %v", order, err, want)
 	}
-	appendStream, err := client.Append(ctx)
+	createStream, err := client.CreateOrders(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := appendStream.Send(&journalv1.AppendRequest{Text: "from gRPC"}); err != nil {
+	if err := createStream.Send(&ordersv1.CreateOrderRequest{Sku: "SKU-PLATE", Customer: "bob", Quantity: 6}); err != nil {
 		t.Fatal(err)
 	}
-	count, err := appendStream.CloseAndRecv()
+	count, err := createStream.CloseAndRecv()
 	if err != nil || count.GetCount() != 1 {
-		t.Fatalf("gRPC Append: reply=%v err=%v", count, err)
+		t.Fatalf("gRPC CreateOrders: reply=%v err=%v", count, err)
 	}
-	replay, err := client.Replay(ctx, &journalv1.ReplayRequest{After: "4"})
+	replay, err := client.ListOrders(ctx, &ordersv1.ListOrdersRequest{After: "4"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err = replay.Recv()
-	if err != nil || entry.GetText() != "from gRPC" {
-		t.Fatalf("gRPC Replay: entry=%v err=%v", entry, err)
+	order, err = replay.Recv()
+	want = &ordersv1.Order{Id: "5", Sku: "SKU-PLATE", Customer: "bob", Quantity: 6, Status: "PENDING"}
+	if err != nil || !proto.Equal(order, want) {
+		t.Fatalf("gRPC ListOrders: order=%v err=%v, want %v", order, err, want)
 	}
-	session, err := client.Session(ctx)
+	session, err := client.OrderSession(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Send(&journalv1.AppendRequest{Text: "gRPC session"}); err != nil {
+	if err := session.Send(&ordersv1.CreateOrderRequest{Sku: "SKU-BOWL", Customer: "alice", Quantity: 4}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := session.Recv(); err != nil || got.GetText() != "gRPC session" {
-		t.Fatalf("gRPC Session: entry=%v err=%v", got, err)
+	want = &ordersv1.Order{Id: "6", Sku: "SKU-BOWL", Customer: "alice", Quantity: 4, Status: "PENDING"}
+	if got, err := session.Recv(); err != nil || !proto.Equal(got, want) {
+		t.Fatalf("gRPC OrderSession: order=%v err=%v, want %v", got, err, want)
 	}
 	if err := session.CloseSend(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := session.Recv(); !errors.Is(err, io.EOF) {
-		t.Fatalf("gRPC session did not end: %v", err)
+		t.Fatalf("native order session did not end: %v", err)
 	}
 
 	r.app.Stop()
@@ -239,22 +258,74 @@ func TestJournalHTTPAndNativeGRPC(t *testing.T) {
 	}
 }
 
-func TestJournalWebSocketFrames(t *testing.T) {
+func TestShipmentLabelUpload(t *testing.T) {
 	r := launch(t, testConfig(), nil)
-	url := "ws" + strings.TrimPrefix(r.base, "http") + "/v1/entries:session"
+	const label = "%PDF-1.7\nlabel\x00\xff"
+	const endpoint = "/v1/shipments:uploadLabel"
+	body, _ := r.request(t, "POST", endpoint, "application/pdf", label, nil, 200)
+	var response ordersv1.UploadShipmentLabelResponse
+	if err := protojson.Unmarshal([]byte(body), &response); err != nil || response.GetContentType() != "application/pdf" || response.GetSizeBytes() != int32(len(label)) {
+		t.Fatalf("upload response = %s, decode error = %v", body, err)
+	}
+
+	// An oversized replacement must leave the last complete label intact.
+	body, header := r.request(t, "POST", endpoint, "image/png", strings.Repeat("x", (1<<20)+1), nil, 429)
+	if header.Get("Content-Type") != "application/problem+json" {
+		t.Fatalf("oversized upload content type = %q", header.Get("Content-Type"))
+	}
+	assertProblem(t, body, 429, "RESOURCE_EXHAUSTED", "shipment label exceeds 1 MiB")
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	if got := r.store.lastLabel; got.GetContentType() != "application/pdf" || string(got.GetData()) != label {
+		t.Fatalf("stored label content type = %q, size = %d", got.GetContentType(), len(got.GetData()))
+	}
+}
+
+func TestOrderCSVExport(t *testing.T) {
+	r := launch(t, testConfig(), nil)
+	body, header := r.request(t, "GET", "/v1/orders:export?after=-1", "", "", nil, 400)
+	if header.Get("Content-Type") != "application/problem+json" {
+		t.Fatalf("invalid cursor content type = %q", header.Get("Content-Type"))
+	}
+	assertProblem(t, body, 400, "INVALID_ARGUMENT", "after must be a nonnegative integer")
+
+	body, header = r.request(t, "GET", "/v1/orders:export?after=2", "", "", nil, 200)
+	if body != csvHeader || header.Get("Content-Type") != "text/csv; charset=utf-8" {
+		t.Fatalf("empty export: content-type=%q body=%q", header.Get("Content-Type"), body)
+	}
+
+	r.request(t, "POST", "/v1/orders:batchCreate", "application/x-ndjson",
+		`{"sku":"SKU-\"XL\",PAIR","customer":"alice\rsmith","quantity":2}`, nil, 200)
+	body, _ = r.request(t, "GET", "/v1/orders:export?after=2", "", "", nil, 200)
+	want := csvHeader + "3,\"alice\rsmith\"," + `"SKU-""XL"",PAIR",2,PENDING` + "\r\n"
+	if body != want {
+		t.Fatalf("export = %q, want %q", body, want)
+	}
+
+	r.request(t, "POST", "/demo/dependency/down", "", "", nil, 204)
+	body, header = r.request(t, "GET", "/v1/orders:export", "", "", nil, 503)
+	if header.Get("Content-Type") != "application/problem+json" {
+		t.Fatalf("failed export content type = %q", header.Get("Content-Type"))
+	}
+	assertProblem(t, body, 503, "UNAVAILABLE", "order store is offline")
+}
+
+func TestOrderWebSocketFrames(t *testing.T) {
+	r := launch(t, testConfig(), nil)
+	url := "ws" + strings.TrimPrefix(r.base, "http") + "/v1/orders:session"
 	for _, tc := range []struct {
-		name, subprotocol string
-		frame             int
+		name, subprotocol, orderID string
+		frame                      ws.MessageType
 	}{
-		{"ProtoJSON", "", websocket.TextMessage},
-		{"Protobuf", trans.ProtobufSubprotocol, websocket.BinaryMessage},
+		{"ProtoJSON", "", "3", ws.Text},
+		{"Protobuf", rest.ProtobufSubprotocol, "4", ws.Binary},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dialer := websocket.Dialer{HandshakeTimeout: 2 * time.Second}
+			dialer := ws.Dialer{HandshakeTimeout: 2 * time.Second}
 			if tc.subprotocol != "" {
 				dialer.Subprotocols = []string{tc.subprotocol}
 			}
-			socket, resp, err := dialer.DialContext(t.Context(), url, nil)
+			socket, resp, err := dialer.Dial(t.Context(), url)
 			if err != nil {
 				if resp != nil {
 					body, _ := io.ReadAll(resp.Body)
@@ -270,12 +341,15 @@ func TestJournalWebSocketFrames(t *testing.T) {
 			if err := socket.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 				t.Fatal(err)
 			}
-			payload := []byte(fmt.Sprintf(`{"text":%q}`, tc.name))
-			if tc.frame == websocket.BinaryMessage {
-				payload, err = proto.Marshal(&journalv1.AppendRequest{Text: tc.name})
-				if err != nil {
-					t.Fatal(err)
-				}
+			req := &ordersv1.CreateOrderRequest{Customer: "carol", Sku: "SKU-MUG", Quantity: 2}
+			var payload []byte
+			if tc.frame == ws.Binary {
+				payload, err = proto.Marshal(req)
+			} else {
+				payload, err = protojson.Marshal(req)
+			}
+			if err != nil {
+				t.Fatal(err)
 			}
 			if err := socket.WriteMessage(tc.frame, payload); err != nil {
 				t.Fatal(err)
@@ -284,24 +358,25 @@ func TestJournalWebSocketFrames(t *testing.T) {
 			if err != nil || kind != tc.frame {
 				t.Fatalf("frame=%d body=%q err=%v", kind, body, err)
 			}
-			if tc.frame == websocket.BinaryMessage {
-				var entry journalv1.Entry
-				if err := proto.Unmarshal(body, &entry); err != nil || entry.GetText() != tc.name {
-					t.Fatalf("message=%v err=%v", &entry, err)
+			want := &ordersv1.Order{Id: tc.orderID, Customer: "carol", Sku: "SKU-MUG", Quantity: 2, Status: "PENDING"}
+			if tc.frame == ws.Binary {
+				var order ordersv1.Order
+				if err := proto.Unmarshal(body, &order); err != nil || !proto.Equal(&order, want) {
+					t.Fatalf("message=%v err=%v", &order, err)
 				}
 			} else {
-				requireContains(t, string(body), tc.name)
+				requireOrderJSON(t, body, want)
 			}
-			if err := socket.WriteMessage(websocket.TextMessage, nil); err != nil {
+			if err := socket.WriteMessage(ws.Text, nil); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := socket.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+			if _, _, err := socket.ReadMessage(); !isClose(err, ws.CloseNormal) {
 				t.Fatalf("expected normal close after half-close, got %v", err)
 			}
 		})
 	}
 
-	socket, _, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+	socket, _, err := new(ws.Dialer).Dial(t.Context(), url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,14 +384,14 @@ func TestJournalWebSocketFrames(t *testing.T) {
 	if err := socket.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := socket.WriteMessage(websocket.TextMessage, []byte(`{"text":"still connected at shutdown"}`)); err != nil {
+	if err := socket.WriteMessage(ws.Text, []byte(`{"sku":"SKU-CUP","customer":"bob","quantity":1}`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := socket.ReadMessage(); err != nil {
 		t.Fatal(err)
 	}
 	r.app.Stop()
-	if _, _, err := socket.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseGoingAway) {
+	if _, _, err := socket.ReadMessage(); !isClose(err, ws.CloseGoingAway) {
 		t.Fatalf("gateway did not drain the open WebSocket: %v", err)
 	}
 	if err := r.result(t); err != nil {
@@ -338,7 +413,7 @@ func TestDependencyHealthAndUnexpectedExit(t *testing.T) {
 	grpcStatus(healthv1.HealthCheckResponse_SERVING)
 	r.request(t, "POST", "/demo/dependency/down", "", "", nil, 204)
 	body, _ := r.request(t, "GET", "/readyz", "", "", nil, 503)
-	if strings.TrimSpace(body) != "journal" {
+	if strings.TrimSpace(body) != "orders" {
 		t.Fatalf("readiness exposed more than the failing check name: %q", body)
 	}
 	r.request(t, "GET", "/livez", "", "", nil, 200)
@@ -378,7 +453,7 @@ func hasPhase(err error, component string, phase srv.Phase) bool {
 	return false
 }
 
-func TestStartupFailureRollsBackGRPCAndJournal(t *testing.T) {
+func TestStartupFailureRollsBackGRPCAndOrderStore(t *testing.T) {
 	d, err := newService(testConfig(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -391,7 +466,7 @@ func TestStartupFailureRollsBackGRPCAndJournal(t *testing.T) {
 	err = d.app.Run(ctx)
 	requirePhase(t, err, "fail", srv.PhaseStart)
 	if d.store.Check(t.Context()) == nil {
-		t.Fatal("startup rollback did not close the journal")
+		t.Fatal("startup rollback did not close the order store")
 	}
 	if err := d.endpoint.Wait(); err != nil {
 		t.Fatalf("gRPC rollback returned %v", err)
@@ -407,7 +482,7 @@ func TestHTTPOverTLS(t *testing.T) {
 	cfg := testConfig()
 	cfg.tls = fixture.TLS.Clone()
 	r := launch(t, cfg, fixture.Client())
-	r.request(t, "GET", "/v1/entries/1", "", "", nil, 200)
+	r.request(t, "GET", "/v1/orders/1", "", "", nil, 200)
 }
 
 func TestShutdownClosesOrTimesOutFaultInjection(t *testing.T) {
@@ -447,4 +522,10 @@ func (stuckDrain) Shutdown(ctx context.Context) error {
 func (d stuckDrain) Close() error {
 	time.Sleep(d.blockFor)
 	return nil
+}
+
+// isClose reports whether err is a close frame with code.
+func isClose(err error, code int) bool {
+	closed, ok := errors.AsType[*ws.CloseError](err)
+	return ok && closed.Code == code
 }
