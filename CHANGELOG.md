@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+Planned version: v0.2.0.
+
+### Added
+
+- `Worker` runs a background function under the app's shutdown budget.
+- `Config.StartTimeout` limits each startup step. `App.StartedHandler`
+  exposes the one-way startup transition for Kubernetes startup probes.
+- `Config.OnEvent` observes component startup, readiness, failed checks,
+  shutdown stages and the final result with typed `Event` values.
+
 ## [0.1.0] - 2026-12-06
 
 First release.
