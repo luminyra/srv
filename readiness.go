@@ -46,6 +46,9 @@ func (a *App) withdrawReadiness(ctx context.Context, stages [][]startedComponent
 	deadline, _ := ctx.Deadline()
 	remaining := max(0, time.Until(deadline))
 	budget := min(a.cfg.StageReserve, remaining/time.Duration(len(stages)+1))
+	if a.cfg.WithdrawTimeout > 0 {
+		budget = min(a.cfg.WithdrawTimeout, remaining)
+	}
 	notifyCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 

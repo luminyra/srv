@@ -26,10 +26,17 @@ type Config struct {
 	OnEvent func(Event)
 	// DrainDelay is the time to let load balancers observe withdrawal of readiness.
 	DrainDelay time.Duration
-	// ShutdownTimeout bounds shutdown, including DrainDelay. The default is 30 seconds.
+	// ShutdownTimeout bounds shutdown, including readiness withdrawal and
+	// DrainDelay. The default is 30 seconds.
 	ShutdownTimeout time.Duration
 	// StageReserve is the target time reserved per later stage. The default is one second.
 	StageReserve time.Duration
+	// WithdrawTimeout bounds the wait for components' SetReady(false) when
+	// shutdown begins, before DrainDelay starts. Zero waits at most
+	// StageReserve, less when the shutdown budget is short. Set it when a
+	// component withdraws synchronously and slowly, such as a
+	// disc.Announcer deregistering from Consul.
+	WithdrawTimeout time.Duration
 	// CheckTimeout bounds each dependency check. The default is two seconds.
 	CheckTimeout time.Duration
 	// CheckInterval enables periodic dependency checks when positive.
