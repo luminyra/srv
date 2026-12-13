@@ -47,6 +47,23 @@ func main() {
 }
 ```
 
+### Let Main handle signals and the exit status
+
+```go
+func main() { srv.Main(run) }
+
+func run(ctx context.Context) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return srv.UsageError(err) // printed to stderr, exit status 2
+	}
+	// ... build the app ...
+	return app.Run(ctx) // ctx ends on SIGINT or SIGTERM
+}
+```
+
+`Main` gives `run` a context from `SignalContext` and exits with 0 when it returns nil or a `flag.ErrHelp`, 2 for a `UsageError`, and 1 for any other error, which it logs with `slog.Default` as `stopped`.
+
 `srv.HTTP` returns an `*srv.HTTPServer`; listen on `":0"` and read
 `web.Addr()` after startup to learn the port. Runnable versions of this and of
 `Together` and `Probe` are in the [package examples](example_test.go).
