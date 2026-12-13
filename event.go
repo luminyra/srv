@@ -28,9 +28,14 @@ const (
 type Event struct {
 	// Kind identifies the transition.
 	Kind EventKind
-	// Component names the step or check. A parallel stage lists its member
-	// names in registration order. App-wide transitions leave it empty.
+	// Component names the step or check. For EventStopped it joins the
+	// names of the stage's members with ", " in registration order; use
+	// Components for the names themselves. App-wide transitions leave it
+	// empty.
 	Component string
+	// Components lists the members of the shutdown stage of an
+	// EventStopped, in registration order. Other events leave it nil.
+	Components []string
 	// Duration measures the startup step or shutdown stage.
 	Duration time.Duration
 	// Err is the failure associated with the transition, if any.

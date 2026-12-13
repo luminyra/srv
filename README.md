@@ -154,7 +154,8 @@ panicking `SetReady` is logged.
 
 `Config.OnEvent` receives synchronous notifications for component startup,
 readiness, shutdown, failed dependency checks, and completion. Use
-`Event.Duration` to measure startup steps and shutdown stages. The callback
+`Event.Duration` to measure startup steps and shutdown stages, and
+`Event.Components` for the members of a stopped stage. The callback
 must return promptly and handle concurrent checks. The app logs callback panics.
 
 `Ready` reports lifecycle readiness only and runs no checks. `Probe` and

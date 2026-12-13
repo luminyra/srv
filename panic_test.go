@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -245,6 +246,27 @@ func TestRunWaitsForLateStartRelease(t *testing.T) {
 		close(release)
 		requireError(t, err, "slow", PhaseShutdown, context.DeadlineExceeded)
 	})
+}
+
+func TestStoppedEventListsStageMembers(t *testing.T) {
+	var stopped []Event
+	app := testApp(Config{OnEvent: func(e Event) {
+		if e.Kind == EventStopped {
+			stopped = append(stopped, e)
+		}
+	}})
+	app.Add(Cleanup("db", func(context.Context) error { return nil }), Together(
+		Cleanup("grpc", func(context.Context) error { return nil }),
+		Cleanup("gateway, v2", func(context.Context) error { return nil }),
+	))
+	app.Stop()
+	if err := app.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(stopped) != 2 || !slices.Equal(stopped[0].Components, []string{"grpc", "gateway, v2"}) ||
+		stopped[0].Component != "grpc, gateway, v2" || !slices.Equal(stopped[1].Components, []string{"db"}) {
+		t.Fatalf("stopped events = %+v", stopped)
+	}
 }
 
 func TestCheckPanicAfterEveryWaiterLeft(t *testing.T) {

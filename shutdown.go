@@ -48,7 +48,7 @@ func (a *App) shutdown(ctx context.Context, stages [][]startedComponent, running
 			for i, c := range stage {
 				names[i] = c.name
 			}
-			a.emit(Event{Kind: EventStopped, Component: strings.Join(names, ", "), Duration: time.Since(now), Err: stageErr})
+			a.emit(Event{Kind: EventStopped, Component: strings.Join(names, ", "), Components: names, Duration: time.Since(now), Err: stageErr})
 		}
 	}
 	return joinErrors(failures...)
