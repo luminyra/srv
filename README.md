@@ -123,6 +123,11 @@ A timed-out step receives a canceled context and triggers rollback with a
 `PhaseStart` error wrapping `context.DeadlineExceeded`. `StartedHandler` serves
 503 until startup succeeds, then 200 through shutdown.
 
+A panic in a component's `Start`, `Wait`, `Shutdown`, `Close`, or `Worker`
+function is reported as that component's failure in the matching phase,
+with the panic's stack, and the app goes on with rollback or shutdown. A
+panicking `SetReady` is logged.
+
 `Config.OnEvent` receives synchronous notifications for component startup,
 readiness, shutdown, failed dependency checks, and completion. Use
 `Event.Duration` to measure startup steps and shutdown stages. The callback

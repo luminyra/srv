@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/luminyra/errs"
 )
 
 func (a *App) shutdown(ctx context.Context, stages [][]startedComponent, running bool) error {
@@ -113,10 +115,11 @@ func waitForExit(ctx context.Context, exited <-chan struct{}) error {
 }
 
 // callBounded calls call and waits for it until ctx ends. The buffered result
-// lets call return after its caller has stopped waiting.
+// lets call return after its caller has stopped waiting. A panic in call is
+// returned as an error.
 func callBounded(ctx context.Context, call func() error) error {
 	result := make(chan error, 1)
-	go func() { result <- call() }()
+	go func() { result <- protect(call) }()
 	select {
 	case err := <-result:
 		if ctx.Err() != nil {
@@ -126,4 +129,13 @@ func callBounded(ctx context.Context, call func() error) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// protect calls fn and turns a panic into an error that keeps the panic's
+// stack for logs.
+func protect(fn func() error) (err error) {
+	if p := errs.Recover(func() { err = fn() }); p != nil {
+		return p
+	}
+	return err
 }

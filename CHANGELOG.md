@@ -6,6 +6,10 @@
 
 - `Main` runs a command's main function with a signal context and exits with 0, 2 for an error marked with `UsageError`, or 1 for any other error, which it logs.
 
+### Changed
+
+- A panic in a component's `Start`, `Wait`, `Shutdown` or `Close`, or in a `Worker` function, is returned as that component's `*Error` for the matching phase, with the panic's stack, instead of crashing the process and skipping the remaining stages. A panicking `SetReady` is logged.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

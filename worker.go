@@ -6,8 +6,9 @@ import (
 )
 
 // Worker runs a background task until its shutdown stage cancels the task
-// context. Returning before shutdown stops the app with a PhaseRun error.
-// During shutdown the app waits for run within the stage budget.
+// context. Returning or panicking before shutdown stops the app with a
+// PhaseRun error. During shutdown the app waits for run within the stage
+// budget.
 func Worker(name string, run func(ctx context.Context) error) Component {
 	if run == nil {
 		panic("srv: nil worker " + name)
@@ -22,7 +23,7 @@ func Worker(name string, run func(ctx context.Context) error) Component {
 			cancel = stop
 			go func() {
 				defer close(done)
-				runErr = run(work)
+				runErr = protect(func() error { return run(work) })
 			}()
 			return nil
 		},
