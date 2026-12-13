@@ -9,7 +9,7 @@ require (
 	github.com/luminyra/srv v0.3.0
 	github.com/luminyra/trans v0.4.0
 	github.com/luminyra/trans/proto v0.3.0
-	github.com/luminyra/trans/rest v0.2.0
+	github.com/luminyra/trans/rest v0.2.1
 	github.com/luminyra/trans/rpc v0.3.0
 	github.com/luminyra/trans/sse v0.2.0
 	github.com/luminyra/trans/ws v0.3.0
