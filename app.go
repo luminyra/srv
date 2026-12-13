@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/luminyra/conc"
+	"github.com/luminyra/errs"
 )
 
 // Config controls lifecycle timeouts and logging.
@@ -192,7 +193,11 @@ func (a *App) start(ctx context.Context) ([][]startedComponent, error) {
 			}
 			member := startedComponent{Component: component}
 			if member.setReady != nil {
-				member.notifier = newReadinessNotifier(member.setReady)
+				member.notifier = newReadinessNotifier(func(ready bool) {
+					if err := errs.Recover(func() { component.setReady(ready) }); err != nil {
+						a.cfg.Logger.Error("component SetReady panicked", "component", component.name, "ready", ready, "panic", err)
+					}
+				})
 			}
 			if member.wait != nil {
 				member.exited = make(chan struct{})
@@ -209,7 +214,8 @@ func (a *App) start(ctx context.Context) ([][]startedComponent, error) {
 
 // startComponent reports whether c started. A failure is returned as an error
 // unless the run context was canceled, in which case shutdown is already the
-// expected outcome and the failure is only logged.
+// expected outcome and the failure is only logged. A panicking start fails
+// like one that returns an error.
 func (a *App) startComponent(ctx context.Context, c Component) (bool, error) {
 	a.cfg.Logger.Debug("starting component", "component", c.name, "phase", PhaseStart)
 	if c.start == nil {
@@ -219,7 +225,7 @@ func (a *App) startComponent(ctx context.Context, c Component) (bool, error) {
 	if a.cfg.StartTimeout > 0 {
 		err = a.startTimed(ctx, c)
 	} else {
-		err = c.start(ctx)
+		err = protect(func() error { return c.start(ctx) })
 	}
 	switch {
 	case err == nil:
@@ -239,7 +245,7 @@ func (a *App) startTimed(ctx context.Context, c Component) error {
 	defer cancel()
 	result := make(chan error)
 	go func() {
-		err := c.start(step)
+		err := protect(func() error { return c.start(step) })
 		if step.Err() == nil {
 			select {
 			case result <- err:
@@ -264,7 +270,7 @@ func (a *App) startTimed(ctx context.Context, c Component) error {
 
 func (a *App) watch(c startedComponent) {
 	defer close(c.exited)
-	err := c.wait()
+	err := protect(c.wait)
 	a.mu.Lock()
 	if a.closing {
 		a.mu.Unlock()

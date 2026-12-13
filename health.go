@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/luminyra/conc"
-	"github.com/luminyra/errs"
 )
 
 // CheckError reports a failed dependency check. Probe returns one per failing
@@ -95,11 +94,8 @@ func (c *dependencyCheck) runCheck(work context.Context, deadline time.Time) err
 
 // invoke turns a panicking check into a failure instead of crashing the process.
 // The failure keeps the stack of the panic for logs.
-func (c *dependencyCheck) invoke(ctx context.Context) (err error) {
-	if p := errs.Recover(func() { err = c.fn(ctx) }); p != nil {
-		return p
-	}
-	return err
+func (c *dependencyCheck) invoke(ctx context.Context) error {
+	return protect(func() error { return c.fn(ctx) })
 }
 
 // Check registers a named dependency check. It panics if name is empty or
