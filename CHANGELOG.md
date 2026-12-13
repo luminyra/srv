@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Main` runs a command's main function with a signal context and exits with 0, 2 for an error marked with `UsageError`, or 1 for any other error, which it logs.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
