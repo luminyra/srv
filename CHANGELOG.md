@@ -12,6 +12,10 @@
 - A panic in a component's `Start`, `Wait`, `Shutdown` or `Close`, or in a `Worker` function, is returned as that component's `*Error` for the matching phase, with the panic's stack, instead of crashing the process and skipping the remaining stages. A panicking `SetReady` is logged.
 - `Run` waits, within its shutdown budget, for the release of a startup step that succeeded after its `StartTimeout` when that release has begun, and returns its error.
 
+### Fixed
+
+- A `Shutdown` or `Close` that returns at about its deadline keeps its own result, instead of being reported as `context.DeadlineExceeded` and, for a successful `Shutdown`, forced closed.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

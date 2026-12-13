@@ -175,6 +175,25 @@ func TestSetReadyPanicIsLogged(t *testing.T) {
 	})
 }
 
+func TestCallBoundedKeepsTheResult(t *testing.T) {
+	fail := errors.New("flush failed")
+	if err := callBounded(t.Context(), func() error { return fail }); err != fail {
+		t.Fatalf("callBounded = %v", err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		err := callBounded(ctx, func() error {
+			time.Sleep(2 * time.Second)
+			return nil
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("callBounded = %v", err)
+		}
+		time.Sleep(time.Second) // let the abandoned call return
+	})
+}
+
 func TestRunWaitsForLateStartRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		app := testApp(Config{StartTimeout: time.Second})
