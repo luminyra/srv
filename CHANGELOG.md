@@ -5,6 +5,7 @@
 ### Added
 
 - `Main` runs a command's main function with a signal context and exits with 0, 2 for an error marked with `UsageError`, or 1 for any other error, which it logs.
+- `Config.WithdrawTimeout` bounds the wait for `SetReady(false)` when shutdown begins. Zero keeps the previous bound, at most `StageReserve`. Set it to more than a `disc.Announcer`'s `Timeout` so that its synchronous deregistration finishes before the drain delay starts.
 
 ### Changed
 

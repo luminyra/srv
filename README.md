@@ -156,8 +156,24 @@ status to components that implement `SetReady(bool)`; the first propagation
 waits for one round of checks, so a dependency that is already down never shows
 as ready.
 
-`ShutdownTimeout` includes readiness withdrawal and the drain delay. The app
-reports a timeout for a blocked `SetReady` notification and continues cleanup.
+`ShutdownTimeout` includes readiness withdrawal and the drain delay. When
+shutdown begins, the app waits for every `SetReady(false)` to return before the
+drain delay starts, at most `StageReserve` (less when the budget is short) or
+`WithdrawTimeout` when it is set. The app reports a timeout for a blocked
+`SetReady` notification and continues cleanup.
+
+A [disc](https://pkg.go.dev/github.com/luminyra/disc) `Announcer` deregisters
+synchronously in `SetReady(false)`, within its `Timeout` of five seconds by
+default, so the default withdrawal wait cuts it short. Give it room, and keep
+the drain delay and the stages within the shutdown budget:
+
+```go
+app := srv.New(srv.Config{
+	WithdrawTimeout: 6 * time.Second,  // the Announcer's Timeout plus a margin
+	DrainDelay:      5 * time.Second,  // starts once the instance is deregistered
+	ShutdownTimeout: 30 * time.Second, // withdrawal + drain + every stage
+})
+```
 When the remaining budget is too small, the app reduces the per-stage
 reservation. If a component's `Shutdown` fails, by timing out or by returning
 an error early, the app attempts its optional `Close`. A blocked `Close` can outlive the app's wait for it. The app reports the

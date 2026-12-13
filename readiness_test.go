@@ -84,3 +84,39 @@ func TestBlockedSetReadyDoesNotPreventShutdown(t *testing.T) {
 		})
 	}
 }
+
+func TestWithdrawTimeoutAllowsSlowWithdrawal(t *testing.T) {
+	for _, withdraw := range []time.Duration{0, 6 * time.Second} {
+		synctest.Test(t, func(t *testing.T) {
+			app := testApp(Config{WithdrawTimeout: withdraw, DrainDelay: time.Second})
+			announcer := fakeServer()
+			var withdrawn time.Time
+			announcer.readiness = func(ready bool) {
+				if !ready {
+					time.Sleep(5 * time.Second) // a synchronous deregistration
+					withdrawn = time.Now()
+				}
+			}
+			var drained time.Time
+			app.Add(
+				Cleanup("store", func(context.Context) error { drained = time.Now(); return nil }),
+				Serve("announcer", announcer),
+			)
+			done := backgroundRun(t, app)
+			synctest.Wait()
+			app.Stop()
+			err := <-done
+			if withdraw == 0 {
+				requireError(t, err, "announcer", PhaseShutdown, context.DeadlineExceeded)
+				time.Sleep(5 * time.Second) // let the abandoned withdrawal return
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if drained.Sub(withdrawn) != time.Second {
+				t.Fatalf("drain delay started %s before the withdrawal finished", time.Second-drained.Sub(withdrawn))
+			}
+		})
+	}
+}
