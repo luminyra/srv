@@ -96,6 +96,19 @@ The [multi-protocol order service](examples/service/README.md) exercises native
 gRPC, HTTP and streaming HTTP, SSE, and WebSocket alongside readiness, rollback,
 and forced shutdown. Its dependencies live in a separate example module.
 
+## Load the lifecycle settings
+
+`srv.Config` carries `yaml`, `json`, `env`, `default` and `usage` tags, so it can be a section of a service's configuration loaded by [conf](https://pkg.go.dev/github.com/luminyra/conf); `srv` itself does not depend on conf. `OnEvent` and `Logger` are not configurable and are set in code:
+
+```go
+type Config struct {
+	Lifecycle srv.Config `yaml:"lifecycle" env:"LIFECYCLE"` // APP_LIFECYCLE_SHUTDOWN_TIMEOUT=45s
+}
+
+cfg.Lifecycle.Logger = logger
+app := srv.New(cfg.Lifecycle)
+```
+
 ## Register components
 
 - Use `Serve` for an endpoint with `Start`, `Wait`, and `Shutdown`. It is shut

@@ -2,10 +2,13 @@ package srv
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -464,5 +467,36 @@ func TestCleanupOwnershipStartsAtRegistration(t *testing.T) {
 			}
 			requireOrder(t, order, []string{"drain", "later stage", "same stage", "shared"})
 		})
+	}
+}
+
+func TestConfigTags(t *testing.T) {
+	for field := range reflect.TypeFor[Config]().Fields() {
+		yaml, json := field.Tag.Get("yaml"), field.Tag.Get("json")
+		switch field.Type.Kind() {
+		case reflect.Func, reflect.Pointer:
+			if yaml != "-" || json != "-" || field.Tag.Get("env") != "" {
+				t.Errorf("%s is not configurable but has tags %q", field.Name, field.Tag)
+			}
+		default:
+			if yaml == "" || yaml != json || field.Tag.Get("env") != strings.ToUpper(yaml) || field.Tag.Get("usage") == "" {
+				t.Errorf("%s has tags %q", field.Name, field.Tag)
+			}
+		}
+	}
+	// The defaults in the tags are the ones New fills in.
+	defaults := New(Config{}).cfg
+	for name, want := range map[string]time.Duration{
+		"ShutdownTimeout": defaults.ShutdownTimeout,
+		"StageReserve":    defaults.StageReserve,
+		"CheckTimeout":    defaults.CheckTimeout,
+	} {
+		field, _ := reflect.TypeFor[Config]().FieldByName(name)
+		if got, err := time.ParseDuration(field.Tag.Get("default")); err != nil || got != want {
+			t.Errorf("%s default tag = %q, want %s", name, field.Tag.Get("default"), want)
+		}
+	}
+	if _, err := json.Marshal(Config{OnEvent: func(Event) {}, Logger: slog.Default()}); err != nil {
+		t.Fatalf("Config does not encode: %v", err)
 	}
 }
