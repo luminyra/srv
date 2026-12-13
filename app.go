@@ -11,7 +11,10 @@ import (
 	"github.com/luminyra/errs"
 )
 
-// Config controls lifecycle timeouts and logging.
+// Config controls lifecycle timeouts and logging. Its tags let
+// github.com/luminyra/conf load the durations from a file, the environment
+// or flags, as part of a service's configuration; OnEvent and Logger are set
+// in code.
 type Config struct {
 	// StartTimeout bounds how long each endpoint or hook startup step may
 	// run. Zero disables the limit. A step that is still running at the
@@ -20,29 +23,29 @@ type Config struct {
 	// time keeps a context that lasts until shutdown begins, as without a
 	// limit, so goroutines it starts with that context are not canceled
 	// when the step returns.
-	StartTimeout time.Duration
+	StartTimeout time.Duration `yaml:"start_timeout" json:"start_timeout" env:"START_TIMEOUT" usage:"time allowed for each startup step; zero for no limit"`
 	// OnEvent synchronously observes lifecycle transitions. It must return
 	// promptly and be safe for concurrent calls from dependency checks.
-	OnEvent func(Event)
+	OnEvent func(Event) `yaml:"-" json:"-"`
 	// DrainDelay is the time to let load balancers observe withdrawal of readiness.
-	DrainDelay time.Duration
+	DrainDelay time.Duration `yaml:"drain_delay" json:"drain_delay" env:"DRAIN_DELAY" usage:"time for load balancers to notice that readiness is withdrawn"`
 	// ShutdownTimeout bounds shutdown, including readiness withdrawal and
 	// DrainDelay. The default is 30 seconds.
-	ShutdownTimeout time.Duration
+	ShutdownTimeout time.Duration `yaml:"shutdown_timeout" json:"shutdown_timeout" env:"SHUTDOWN_TIMEOUT" default:"30s" usage:"time allowed for the whole shutdown"`
 	// StageReserve is the target time reserved per later stage. The default is one second.
-	StageReserve time.Duration
+	StageReserve time.Duration `yaml:"stage_reserve" json:"stage_reserve" env:"STAGE_RESERVE" default:"1s" usage:"shutdown time reserved for each later stage"`
 	// WithdrawTimeout bounds the wait for components' SetReady(false) when
 	// shutdown begins, before DrainDelay starts. Zero waits at most
 	// StageReserve, less when the shutdown budget is short. Set it when a
 	// component withdraws synchronously and slowly, such as a
 	// disc.Announcer deregistering from Consul.
-	WithdrawTimeout time.Duration
+	WithdrawTimeout time.Duration `yaml:"withdraw_timeout" json:"withdraw_timeout" env:"WITHDRAW_TIMEOUT" usage:"time allowed for components to withdraw readiness; zero for stage_reserve"`
 	// CheckTimeout bounds each dependency check. The default is two seconds.
-	CheckTimeout time.Duration
+	CheckTimeout time.Duration `yaml:"check_timeout" json:"check_timeout" env:"CHECK_TIMEOUT" default:"2s" usage:"time allowed for each dependency check"`
 	// CheckInterval enables periodic dependency checks when positive.
-	CheckInterval time.Duration
+	CheckInterval time.Duration `yaml:"check_interval" json:"check_interval" env:"CHECK_INTERVAL" usage:"interval of periodic dependency checks; zero to check only on probes"`
 	// Logger receives lifecycle events. The default is slog.Default().
-	Logger *slog.Logger
+	Logger *slog.Logger `yaml:"-" json:"-"`
 }
 
 // App coordinates the lifecycle of a service. Create it with New.
