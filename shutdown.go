@@ -115,18 +115,20 @@ func waitForExit(ctx context.Context, exited <-chan struct{}) error {
 }
 
 // callBounded calls call and waits for it until ctx ends. The buffered result
-// lets call return after its caller has stopped waiting. A panic in call is
-// returned as an error.
+// lets call return after its caller has stopped waiting. A result that is
+// ready when ctx ends wins, and a panic in call is returned as an error.
 func callBounded(ctx context.Context, call func() error) error {
 	result := make(chan error, 1)
 	go func() { result <- protect(call) }()
 	select {
 	case err := <-result:
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		return err
 	case <-ctx.Done():
+	}
+	select {
+	case err := <-result:
+		return err
+	default:
 		return ctx.Err()
 	}
 }
