@@ -6,7 +6,11 @@ import "context"
 // Close() error for forced shutdown and SetReady(bool) to receive readiness changes.
 type Endpoint interface {
 	// Start returns after listening or equivalent initialization has completed.
-	// On failure it releases any resources acquired by the attempt.
+	// On failure it releases any resources acquired by the attempt. ctx is
+	// canceled when shutdown or startup rollback begins, before Shutdown is
+	// called, or when Start is still running at Config.StartTimeout. Serve
+	// work that must continue until Shutdown, such as accepted connections,
+	// with a context that Start derives with context.WithoutCancel.
 	Start(ctx context.Context) error
 	// Wait blocks until the endpoint exits. It returns nil after Shutdown or Close.
 	Wait() error
@@ -78,6 +82,14 @@ func Cleanup(name string, fn func(context.Context) error) Component {
 
 // Hook registers a startup function and an optional shutdown function. Startup
 // rollback calls stop only if start succeeded. Either function may be nil.
+//
+// The context passed to start is canceled when shutdown or startup rollback
+// begins, or when start is still running at Config.StartTimeout. It is not
+// canceled when start returns, so a goroutine that start launches with it
+// runs until shutdown begins, whether or not StartTimeout is set. Such a
+// goroutine is not waited for and stops before the stages registered after
+// the hook shut down; use Worker for a task that must run until its own
+// shutdown stage.
 func Hook(name string, start, stop func(context.Context) error) Component {
 	return Component{name: name, start: start, shutdown: stop}
 }
