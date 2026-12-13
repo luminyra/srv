@@ -8,7 +8,9 @@
 
 ### Changed
 
+- With `Config.StartTimeout` set, the context passed to `Start` and to a `Hook`'s start function is no longer canceled when the step returns. As without a limit, it ends when shutdown or startup rollback begins, so a goroutine that the step starts with it keeps running. The limit cancels the context only if the step is still running then; the context reports no deadline, and `context.Cause`, rather than `Err`, reports `context.DeadlineExceeded`. The startup error is unchanged.
 - A panic in a component's `Start`, `Wait`, `Shutdown` or `Close`, or in a `Worker` function, is returned as that component's `*Error` for the matching phase, with the panic's stack, instead of crashing the process and skipping the remaining stages. A panicking `SetReady` is logged.
+- `Run` waits, within its shutdown budget, for the release of a startup step that succeeded after its `StartTimeout` when that release has begun, and returns its error.
 
 ## [0.2.0] - 2026-12-09
 

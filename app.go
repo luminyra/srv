@@ -13,7 +13,13 @@ import (
 
 // Config controls lifecycle timeouts and logging.
 type Config struct {
-	// StartTimeout bounds each endpoint or hook startup step. Zero disables the limit.
+	// StartTimeout bounds how long each endpoint or hook startup step may
+	// run. Zero disables the limit. A step that is still running at the
+	// limit has its context canceled, with context.Cause reporting
+	// context.DeadlineExceeded, and startup fails. A step that returns in
+	// time keeps a context that lasts until shutdown begins, as without a
+	// limit, so goroutines it starts with that context are not canceled
+	// when the step returns.
 	StartTimeout time.Duration
 	// OnEvent synchronously observes lifecycle transitions. It must return
 	// promptly and be safe for concurrent calls from dependency checks.
@@ -47,6 +53,7 @@ type App struct {
 	flight          *conc.Singleflight[string, struct{}] // shares in-flight checks by name
 	cancel          context.CancelFunc
 	failures        []error
+	late            []*lateCleanup // releases of steps that succeeded after their StartTimeout
 	ready           atomic.Bool
 	startupComplete atomic.Bool
 }
@@ -161,6 +168,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.cfg.Logger.Info("shutdown started", "phase", PhaseShutdown)
 	failures = append(failures, startErr, a.withdrawReadiness(shutdownCtx, stages))
 	failures = append(failures, a.shutdown(shutdownCtx, stages, running))
+	failures = append(failures, a.waitLate(shutdownCtx))
 	a.cfg.Logger.Info("shutdown complete", "phase", PhaseShutdown)
 	err := joinErrors(failures...)
 	a.emit(Event{Kind: EventDone, Err: err})
@@ -238,15 +246,21 @@ func (a *App) startComponent(ctx context.Context, c Component) (bool, error) {
 	}
 }
 
-// startTimed bounds even a step that ignores cancellation. If that step later
-// succeeds, it owns the late resource until it can release it.
+// startTimed bounds a step by StartTimeout. The limit cancels the step's
+// context only while the step runs: a step that returns in time keeps a
+// context that ends with ctx, so the goroutines it starts outlive it just as
+// they do without a limit. The wait is bounded even for a step that ignores
+// cancellation. If that step later succeeds, it owns the late resource until
+// it can release it, and Run waits for that release within its shutdown
+// budget.
 func (a *App) startTimed(ctx context.Context, c Component) error {
-	step, cancel := context.WithTimeout(ctx, a.cfg.StartTimeout)
-	defer cancel()
+	step, cancel := context.WithCancelCause(ctx)
+	timer := time.AfterFunc(a.cfg.StartTimeout, func() { cancel(context.DeadlineExceeded) })
 	result := make(chan error)
 	go func() {
 		err := protect(func() error { return c.start(step) })
-		if step.Err() == nil {
+		// Stop fails once the limit has passed, and step is canceled then.
+		if timer.Stop() && step.Err() == nil {
 			select {
 			case result <- err:
 				return
@@ -254,18 +268,53 @@ func (a *App) startTimed(ctx context.Context, c Component) error {
 			}
 		}
 		if err == nil && c.shutdown != nil {
-			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.ShutdownTimeout)
-			defer stop()
-			end, _ := cleanup.Deadline()
-			a.shutdownComponent(cleanup, cleanup, end, startedComponent{Component: c})
+			a.releaseLate(ctx, c)
 		}
 	}()
 	select {
 	case err := <-result:
 		return err
 	case <-step.Done():
-		return step.Err()
+		return context.Cause(step)
 	}
+}
+
+// lateCleanup is the release of a step that succeeded after startup stopped
+// waiting for it.
+type lateCleanup struct {
+	name string
+	done chan struct{}
+	err  error // set before done is closed
+}
+
+// releaseLate shuts down c, whose start succeeded too late, with a budget of
+// its own. Run waits for the release if it begins before Run's shutdown ends.
+func (a *App) releaseLate(ctx context.Context, c Component) {
+	late := &lateCleanup{name: c.name, done: make(chan struct{})}
+	a.mu.Lock()
+	a.late = append(a.late, late)
+	a.mu.Unlock()
+	defer close(late.done)
+	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.ShutdownTimeout)
+	defer stop()
+	end, _ := cleanup.Deadline()
+	late.err = a.shutdownComponent(cleanup, cleanup, end, startedComponent{Component: c})
+}
+
+// waitLate waits within ctx for the releases of late steps that have begun.
+func (a *App) waitLate(ctx context.Context) error {
+	a.mu.Lock()
+	late := a.late
+	a.mu.Unlock()
+	var failures []error
+	for _, l := range late {
+		if err := waitForExit(ctx, l.done); err != nil {
+			failures = append(failures, a.componentError(l.name, PhaseShutdown, err))
+			continue
+		}
+		failures = append(failures, l.err)
+	}
+	return joinErrors(failures...)
 }
 
 func (a *App) watch(c startedComponent) {

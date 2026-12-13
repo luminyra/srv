@@ -98,8 +98,8 @@ func TestStartTimeoutAndLateRollback(t *testing.T) {
 			slow := fakeServer()
 			slow.start = func(ctx context.Context) error {
 				<-ctx.Done()
-				if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-					t.Errorf("start context: %v", ctx.Err())
+				if !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+					t.Errorf("start context: %v", context.Cause(ctx))
 				}
 				if ignoresCancel {
 					<-release

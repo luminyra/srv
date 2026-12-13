@@ -12,6 +12,73 @@ import (
 	"time"
 )
 
+func TestStartContextOutlivesTheStep(t *testing.T) {
+	for _, limit := range []time.Duration{0, time.Second} {
+		synctest.Test(t, func(t *testing.T) {
+			app := testApp(Config{StartTimeout: limit})
+			var consumed atomic.Int32
+			consumerDone := make(chan error, 1)
+			var stopping atomic.Bool
+			app.Add(
+				Hook("consumer", func(ctx context.Context) error {
+					go func() {
+						for {
+							select {
+							case <-ctx.Done():
+								consumerDone <- context.Cause(ctx)
+								return
+							case <-time.After(100 * time.Millisecond):
+								consumed.Add(1)
+							}
+						}
+					}()
+					return nil
+				}, func(context.Context) error {
+					stopping.Store(true)
+					return nil
+				}),
+			)
+			done := backgroundRun(t, app)
+			time.Sleep(5 * time.Second)
+			synctest.Wait()
+			select {
+			case err := <-consumerDone:
+				t.Fatalf("StartTimeout %s: the consumer stopped while the app ran: %v", limit, err)
+			default:
+			}
+			if consumed.Load() < 40 {
+				t.Fatalf("StartTimeout %s: consumed %d times", limit, consumed.Load())
+			}
+			app.Stop()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if err := <-consumerDone; !errors.Is(err, context.Canceled) || !stopping.Load() {
+				t.Fatalf("StartTimeout %s: consumer ended with %v, hook stopped: %v", limit, err, stopping.Load())
+			}
+		})
+	}
+}
+
+func TestFailedTimedStartCancelsItsContextOnRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		app := testApp(Config{StartTimeout: time.Second})
+		fail := errors.New("bad config")
+		background := make(chan error, 1)
+		app.Add(Hook("consumer", func(ctx context.Context) error {
+			go func() {
+				<-ctx.Done()
+				background <- ctx.Err()
+			}()
+			return fail
+		}, nil))
+		requireError(t, app.Run(t.Context()), "consumer", PhaseStart, fail)
+		if err := <-background; !errors.Is(err, context.Canceled) {
+			t.Fatalf("background context: %v", err)
+		}
+	})
+}
+
 func requirePanic(t *testing.T, err error, name string, phase Phase, value string) {
 	t.Helper()
 	for _, failure := range errorLeaves(err) {
@@ -105,6 +172,59 @@ func TestSetReadyPanicIsLogged(t *testing.T) {
 		if !bytes.Contains(log.Bytes(), []byte("component SetReady panicked")) || !bytes.Contains(log.Bytes(), []byte("readiness flag")) {
 			t.Fatalf("log = %s", log.String())
 		}
+	})
+}
+
+func TestRunWaitsForLateStartRelease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		app := testApp(Config{StartTimeout: time.Second})
+		lateErr := errors.New("late release failed")
+		released := false
+		slow := fakeServer()
+		slow.start = func(ctx context.Context) error {
+			<-ctx.Done()
+			time.Sleep(500 * time.Millisecond) // succeeds after the limit
+			return nil
+		}
+		slow.shutdown = func(context.Context) error {
+			time.Sleep(100 * time.Millisecond)
+			released = true
+			return lateErr
+		}
+		app.Add(
+			Cleanup("store", func(context.Context) error {
+				time.Sleep(time.Second) // rollback is still running when the late start succeeds
+				return nil
+			}),
+			Serve("slow", slow),
+		)
+		err := app.Run(t.Context())
+		requireError(t, err, "slow", PhaseStart, context.DeadlineExceeded)
+		requireError(t, err, "slow", PhaseShutdown, lateErr)
+		if !released {
+			t.Fatal("Run returned before the late release finished")
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		app := testApp(Config{StartTimeout: time.Second, ShutdownTimeout: 2 * time.Second})
+		release := make(chan struct{})
+		slow := fakeServer()
+		slow.start = func(ctx context.Context) error {
+			<-ctx.Done()
+			time.Sleep(500 * time.Millisecond)
+			return nil
+		}
+		slow.shutdown = func(context.Context) error {
+			<-release
+			return nil
+		}
+		app.Add(
+			Cleanup("store", func(context.Context) error { time.Sleep(time.Second); return nil }),
+			Serve("slow", slow),
+		)
+		err := app.Run(t.Context())
+		close(release)
+		requireError(t, err, "slow", PhaseShutdown, context.DeadlineExceeded)
 	})
 }
 

@@ -119,9 +119,20 @@ Use `errors.AsType[*srv.Error]` for the component and phase and `errors.Is`
 to match the original error.
 
 Set `Config.StartTimeout` to bound each startup step. The default is unlimited.
-A timed-out step receives a canceled context and triggers rollback with a
-`PhaseStart` error wrapping `context.DeadlineExceeded`. `StartedHandler` serves
+A step that is still running at the limit has its context canceled, with
+`context.Cause` reporting `context.DeadlineExceeded`, and triggers rollback with
+a `PhaseStart` error wrapping `context.DeadlineExceeded`. If such a step
+succeeds later anyway, the app shuts it down, and `Run` waits for that release
+within its shutdown budget when it has begun by then. `StartedHandler` serves
 503 until startup succeeds, then 200 through shutdown.
+
+The context that `Start` and a `Hook`'s start function receive is not canceled
+when they return, with or without `StartTimeout`: it ends when shutdown or
+startup rollback begins. A goroutine started with it therefore runs while the
+app runs, but it is not waited for and stops before the components registered
+after it shut down. Use `Worker` for a background task that must keep running
+until its own shutdown stage, or derive a context with `context.WithoutCancel`
+and stop the task in `Shutdown`, as endpoints do.
 
 A panic in a component's `Start`, `Wait`, `Shutdown`, `Close`, or `Worker`
 function is reported as that component's failure in the matching phase,

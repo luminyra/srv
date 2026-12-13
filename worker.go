@@ -8,7 +8,9 @@ import (
 // Worker runs a background task until its shutdown stage cancels the task
 // context. Returning or panicking before shutdown stops the app with a
 // PhaseRun error. During shutdown the app waits for run within the stage
-// budget.
+// budget. Unlike a goroutine started by Hook's start function, whose context
+// ends when shutdown begins, the task keeps running while the stages
+// registered after it shut down.
 func Worker(name string, run func(ctx context.Context) error) Component {
 	if run == nil {
 		panic("srv: nil worker " + name)
