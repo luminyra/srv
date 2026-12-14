@@ -15,11 +15,7 @@ fmt: ## Format Go files
 fmt-check: ## Check Go formatting
 	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
 
-ifeq ($(GOWORK),off)
-TIDY = $(GO) mod tidy -diff
-else
-TIDY = python3 "$(CURDIR)/scripts/check-tidy.py" "$(GO)"
-endif
+TIDY = GOWORK=off $(GO) mod tidy -diff
 
 tidy: ## Check go.mod and go.sum
 	$(TIDY)
