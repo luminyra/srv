@@ -176,6 +176,15 @@ drain delay starts, at most `StageReserve` (less when the budget is short) or
 `WithdrawTimeout` when it is set. The app reports a timeout for a blocked
 `SetReady` notification and continues cleanup.
 
+`InternalServer` serves the probes to those who run the program, with any
+other routes of theirs, on an address that clients do not reach. Added ahead of
+slow startup steps, it answers while they run:
+
+```go
+internal := app.InternalServer(":9100", map[string]http.Handler{"GET /metrics": metrics})
+app.Add(srv.Serve("internal", internal), migrations, server)
+```
+
 A [disc](https://pkg.go.dev/github.com/luminyra/disc) `Announcer` deregisters
 synchronously in `SetReady(false)`, within its `Timeout` of five seconds by
 default, so the default withdrawal wait cuts it short. Give it room, and keep

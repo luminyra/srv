@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+Released as `v0.5.0`.
+
+### Added
+
+- `App.InternalServer` returns a server for `/livez`, `/readyz` and routes such as `/metrics`, on an address that clients do not reach.
+
 ## [0.4.0] - 2026-12-14
 
 Released as `v0.4.0`.
