@@ -199,6 +199,110 @@ logger backed by [sl](https://github.com/luminyra/sl) through `Config.Logger`.
 This lets the application share its log formatting and redaction policies with
 `srv`.
 
+## Listen with socket options
+
+`srv.ListenConfig` opens listeners with `SO_REUSEPORT`, `SO_REUSEADDR`, TCP
+keep-alive settings and an optional `Control` hook for other socket options.
+Pass it to `HTTPServer.Bind`, or to `UpgradeConfig.Listen` for the sockets an
+`Upgrader` opens itself:
+
+```go
+lc := srv.ListenConfig{
+	ReusePort:       true, // several processes or servers share :8080
+	KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 30 * time.Second, Interval: 10 * time.Second, Count: 3},
+}
+web := srv.HTTP(":8080", server).Bind(lc)
+```
+
+`ReusePort` works on Linux, macOS and the BSDs; `ReuseAddr` on Unix, where Go
+already sets it on TCP listeners, so it matters for `ListenPacket`. Elsewhere
+`Listen` fails with an error that wraps `errors.ErrUnsupported`. `KeepAlive`
+and `KeepAliveConfig` mean what they mean in `net.ListenConfig`. Any type with
+`Listen(ctx, network, address) (net.Listener, error)` is a `srv.Binder`.
+
+## Rotate TLS certificates
+
+`srv.HTTP` serves TLS when the server's `TLSConfig` has `Certificates`,
+`GetCertificate` or `GetConfigForClient`. `ServeTLS` clones the configuration
+at `Start`, so later changes to its fields have no effect, but the callbacks
+run on every handshake. A `GetCertificate` that returns the current
+certificate rotates it for new connections without a restart; established
+connections keep theirs:
+
+```go
+var cert atomic.Pointer[tls.Certificate] // swapped by whatever reloads the files
+server.TLSConfig = &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return cert.Load(), nil
+}}
+```
+
+`srv` does not watch certificate files itself.
+
+## Upgrade the binary without downtime
+
+An `Upgrader` replaces a running process with a new binary while its
+listening sockets keep accepting, like
+[tableflip](https://github.com/cloudflare/tableflip), on the standard library
+alone:
+
+```go
+upgrader, err := srv.NewUpgrader(srv.UpgradeConfig{
+	Signal:  syscall.SIGHUP,    // or call upgrader.Upgrade(ctx), for example from an admin endpoint
+	PIDFile: "/run/orders.pid", // optional: names the current generation
+})
+if err != nil {
+	return err
+}
+web := srv.HTTP(":8080", server).Bind(upgrader)
+app.Add(
+	srv.Serve("upgrader", upgrader),
+	srv.Serve("http", web),
+)
+return app.Run(ctx) // nil after a handoff
+```
+
+Install the new binary over the old one and send `SIGHUP`. The handoff then
+runs like this:
+
+1. `Upgrade` starts the binary at `UpgradeConfig.Path`, by default the
+   running executable resolved again, with the same arguments and
+   environment. Each open listener is passed as an inherited descriptor, and
+   `SRV_UPGRADE_FDS` names them by network and address.
+2. The new process builds its app as usual. `Bind(upgrader)` gets each
+   listener back by the same network and address and listens afresh for any
+   address it did not inherit, as on a first start. Both processes accept
+   from the same socket, so no connection is refused.
+3. When the new app is ready (every component started and, with
+   `CheckInterval`, the checks passed), the upgrader's `SetReady(true)` writes
+   the PID file and signals the old process over a pipe.
+4. The old upgrader's `Wait` returns `srv.ErrUpgraded`. The app takes that as
+   a clean stop: it withdraws readiness, waits `DrainDelay`, shuts its
+   endpoints down so that requests in flight complete, and `Run` returns nil.
+
+Only one upgrade runs at a time: another `Upgrade` returns
+`ErrUpgradeInProgress`. `Upgrade` returns `ErrNotReady` before the process is
+ready, so a generation that is still starting cannot be replaced. If the new
+process exits, closes the pipe or is still not ready after `ReadyTimeout` (one
+minute by default), it is killed, `Upgrade` returns the reason with its exit
+status, and the old process keeps serving; the next upgrade may follow at
+once. Shutting the old process down kills a new process that is not ready yet.
+On `Shutdown` the upgrader removes its PID file unless a new process has taken
+it over.
+
+Without an `App`, call `Listen`, `Ready` once serving, and shut down when
+`Exit` is closed. `HasParent` reports whether the process was started by an
+upgrade and has yet to call `Ready`.
+
+Upgrades need Unix. On other platforms `Listen` behaves like `ListenConfig`
+and `Upgrade` returns `ErrUpgradeUnsupported`. The new process is a child of
+the old one and outlives it, so under systemd point `PIDFile=` at the
+upgrader's file for systemd to follow the new main process. Under Kubernetes,
+roll Pods instead. A [disc](https://pkg.go.dev/github.com/luminyra/disc)
+`Announcer` puts the process ID in its default instance ID, so the two
+generations register separately and the old one's deregistration leaves the
+new one's entry in place. If you set `Instance.ID` yourself, make it differ
+between generations too.
+
 ## Development
 
 Run `make check` to check formatting and module files, run `go vet`, and run

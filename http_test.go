@@ -2,11 +2,18 @@ package srv
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -112,4 +119,68 @@ func TestHTTPNilServerPanics(t *testing.T) {
 		}
 	}()
 	HTTP(":0", nil)
+}
+
+func TestHTTPBindNilPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Bind(nil) did not panic")
+		}
+	}()
+	HTTP(":0", &http.Server{}).Bind(nil)
+}
+
+func selfSigned(t *testing.T, serial int64) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(serial),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// A GetCertificate that returns a swapped certificate rotates it for new
+// connections after Start, although ServeTLS cloned the TLS configuration.
+func TestHTTPGetCertificateRotation(t *testing.T) {
+	var current atomic.Pointer[tls.Certificate]
+	first, second := selfSigned(t, 1), selfSigned(t, 2)
+	current.Store(&first)
+	server := &http.Server{
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		TLSConfig: &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return current.Load(), nil
+		}},
+	}
+	endpoint := HTTP("127.0.0.1:0", server)
+	if err := endpoint.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer endpoint.Close()
+	serial := func() int64 {
+		t.Helper()
+		conn, err := tls.Dial("tcp", endpoint.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		return conn.ConnectionState().PeerCertificates[0].SerialNumber.Int64()
+	}
+	if got := serial(); got != 1 {
+		t.Fatalf("serial = %d, want 1", got)
+	}
+	current.Store(&second)
+	if got := serial(); got != 2 {
+		t.Fatalf("serial after rotation = %d, want 2", got)
+	}
 }

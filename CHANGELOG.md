@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Upgrader` replaces a running process with a new binary without refusing connections, on Unix. `Upgrade`, or `UpgradeConfig.Signal` such as `SIGHUP`, starts the binary with the open listeners as inherited descriptors and waits for it to become ready over a pipe; the new process gets each listener back by network and address through `Listen` and listens afresh for the others. As an App endpoint, the upgrader signals the old process when the new app is ready, and the old one's `Wait` returns `ErrUpgraded`, so its App drains and shuts down. One upgrade runs at a time (`ErrUpgradeInProgress`); a new process that exits or misses `UpgradeConfig.ReadyTimeout` is killed and the old one keeps serving. `UpgradeConfig.PIDFile` names the current generation. On other platforms `Upgrade` returns `ErrUpgradeUnsupported`.
+- `ListenConfig` opens listeners with `SO_REUSEPORT` (Linux, macOS, the BSDs), `SO_REUSEADDR`, TCP keep-alive settings and a `Control` hook; `ListenPacket` applies the socket options to packet listeners.
+- `HTTPServer.Bind` opens the server's listener with a `Binder`, such as a `ListenConfig` or an `Upgrader`.
+
+### Changed
+
+- **An endpoint whose `Wait` returns an error that wraps `ErrUpgraded` stops the App cleanly**, without a `PhaseRun` failure.
+- `HTTP` documents that `ServeTLS` clones `TLSConfig` at `Start` and that a `GetCertificate` returning a swapped certificate rotates it for new connections.
+
 ## [0.3.0] - 2026-12-14
 
 Released as `v0.3.0`.

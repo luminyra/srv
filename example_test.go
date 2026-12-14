@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/luminyra/srv"
@@ -146,4 +147,30 @@ func ExampleApp_Probe() {
 	_ = app.Run(context.Background())
 	// Output:
 	// cache true
+}
+
+// Replace the running binary without refusing connections: on SIGHUP the
+// upgrader starts the binary at the same path with the listening socket,
+// waits until the new process is ready, and the old process then drains
+// and exits through its App. A process started this way gets the socket
+// back from Bind instead of listening afresh.
+func ExampleUpgrader() {
+	upgrader, err := srv.NewUpgrader(srv.UpgradeConfig{
+		Signal:  syscall.SIGHUP,
+		PIDFile: "/run/orders.pid", // a supervisor signals the current generation
+	})
+	if err != nil {
+		panic(err)
+	}
+	app := srv.New(srv.Config{DrainDelay: 5 * time.Second})
+	web := srv.HTTP(":8080", &http.Server{ReadHeaderTimeout: 5 * time.Second}).Bind(upgrader)
+	app.Add(
+		srv.Serve("upgrader", upgrader), // ready with the app, so it signals the old process then
+		srv.Serve("http", web),
+	)
+	ctx, stop := srv.SignalContext(context.Background())
+	defer stop()
+	if err := app.Run(ctx); err != nil { // nil after a handoff
+		slog.Error("service stopped", "err", err)
+	}
 }

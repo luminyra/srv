@@ -13,6 +13,7 @@ import (
 type HTTPServer struct {
 	server *http.Server
 	addr   string
+	binder Binder
 	done   chan struct{}
 	err    error
 
@@ -24,6 +25,13 @@ type HTTPServer struct {
 // An empty addr falls back to s.Addr and then, as in net/http, to ":http" or
 // ":https". It uses ServeTLS when s has a TLS configuration with a certificate
 // source. Listen on ":0" and read Addr after Start to get a free port.
+//
+// ServeTLS clones s.TLSConfig at Start, so later changes to its fields have
+// no effect, but its GetCertificate and GetConfigForClient callbacks run on
+// every handshake. A GetCertificate that returns the current certificate,
+// for instance from an atomic.Pointer that a reloader swaps, rotates the
+// certificate for new connections without a restart; established
+// connections keep the certificate they negotiated.
 func HTTP(addr string, s *http.Server) *HTTPServer {
 	if s == nil {
 		panic("srv: nil http.Server")
@@ -37,7 +45,18 @@ func HTTP(addr string, s *http.Server) *HTTPServer {
 			addr = ":https"
 		}
 	}
-	return &HTTPServer{server: s, addr: addr, done: make(chan struct{})}
+	return &HTTPServer{server: s, addr: addr, binder: ListenConfig{}, done: make(chan struct{})}
+}
+
+// Bind makes Start open the listener with b, such as a ListenConfig with
+// socket options or an *Upgrader that hands the listener to the next
+// process. It returns e and must be called before Start.
+func (e *HTTPServer) Bind(b Binder) *HTTPServer {
+	if b == nil {
+		panic("srv: nil Binder")
+	}
+	e.binder = b
+	return e
 }
 
 // Addr returns the address the server is listening on, or nil before Start
@@ -48,14 +67,14 @@ func (e *HTTPServer) Addr() net.Addr {
 	return e.bound
 }
 
-// Start listens on the configured address and serves in the background.
+// Start listens on the configured address, with the Binder when one is set,
+// and serves in the background.
 func (e *HTTPServer) Start(ctx context.Context) error {
 	if cfg := e.server.TLSConfig; cfg != nil &&
 		len(cfg.Certificates) == 0 && cfg.GetCertificate == nil && cfg.GetConfigForClient == nil {
 		return errors.New("srv: HTTP TLS requires a configured certificate source")
 	}
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", e.addr)
+	ln, err := e.binder.Listen(ctx, "tcp", e.addr)
 	if err != nil {
 		return err
 	}
