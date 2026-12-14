@@ -10,7 +10,7 @@ whose `Singleflight` shares in-flight dependency checks; it pulls in no
 third-party Go modules.
 
 <p align="center">
-  <img src="https://images.luminyra.dev/luminyra/github/srv/cover.webp" alt="Three keys of cream, teal and coral joined by a brass bar on a blue base, beside a teal status light." width="640">
+  <img src="https://images.luminyra.dev/luminyra/github/srv/cover.webp?v=2" alt="Three keys of cream, teal and coral joined by a brass bar on a blue base, beside a teal status light." width="640">
 </p>
 
 ```sh
@@ -69,7 +69,7 @@ func run(ctx context.Context) error {
 `Together` and `Probe` are in the [package examples](example_test.go).
 
 <p align="center">
-  <a href="https://images.luminyra.dev/luminyra/github/srv/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/srv/demo.webp" alt="Startup prepares shared resources, starts gRPC and the HTTP gateway, then publishes readiness. Shutdown withdraws readiness, drains the gateway and gRPC, then releases shared resources." width="760"></a>
+  <a href="https://images.luminyra.dev/luminyra/github/srv/demo.webp?v=2"><img src="https://images.luminyra.dev/luminyra/github/srv/demo.webp?v=2" alt="Startup prepares shared resources, starts gRPC and the HTTP gateway, then publishes readiness. Shutdown withdraws readiness, drains the gateway and gRPC, then releases shared resources." width="760"></a>
 </p>
 
 ## Run the HTTP example
