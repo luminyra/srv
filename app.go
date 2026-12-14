@@ -2,6 +2,7 @@ package srv
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -333,6 +334,13 @@ func (a *App) watch(c startedComponent) {
 	a.mu.Lock()
 	if a.closing {
 		a.mu.Unlock()
+		return
+	}
+	if errors.Is(err, ErrUpgraded) {
+		// A new process serves the inherited listeners: shut down cleanly.
+		a.cancel()
+		a.mu.Unlock()
+		a.cfg.Logger.Info("component handed over to an upgraded process", "component", c.name)
 		return
 	}
 	if err == nil {
