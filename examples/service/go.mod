@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/luminyra/errs v0.2.0
 	github.com/luminyra/ioc v0.2.0
-	github.com/luminyra/sl v0.2.0
+	github.com/luminyra/sl v0.3.0
 	github.com/luminyra/srv v0.3.0
 	github.com/luminyra/trans v0.4.0
 	github.com/luminyra/trans/proto v0.3.1
@@ -21,7 +21,7 @@ require (
 
 require (
 	github.com/luminyra/coll v0.1.2 // indirect
-	github.com/luminyra/conc v0.2.0 // indirect
+	github.com/luminyra/conc v0.3.0 // indirect
 	github.com/luminyra/disc v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/resil v0.4.0 // indirect
