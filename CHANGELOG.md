@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Released as `v0.6.0`.
+
 - Report early worker failures once in PhaseRun and retain previously unreported shutdown errors.
 
 - Keep errors from workers finishing during shutdown, validate shutdown budgets and recommend SIGUSR2 for upgrades alongside SIGHUP reloads.
