@@ -20,13 +20,14 @@ type Endpoint interface {
 
 // Component is a lifecycle step or a group of steps registered with App.Add.
 type Component struct {
-	name     string
-	start    func(context.Context) error
-	shutdown func(context.Context) error
-	wait     func() error
-	close    func() error
-	setReady func(bool)
-	group    []Component
+	name         string
+	start        func(context.Context) error
+	shutdown     func(context.Context) error
+	wait         func() error
+	onRunFailure func()
+	close        func() error
+	setReady     func(bool)
+	group        []Component
 	// owned components are already initialized when registered. The app
 	// releases them even if startup stops before reaching their stage.
 	owned bool

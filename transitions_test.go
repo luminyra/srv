@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -61,6 +62,9 @@ func TestWorkerExitsBeforeShutdown(t *testing.T) {
 			cause = ErrExited
 		}
 		requireError(t, err, "orders", PhaseRun, cause)
+		if strings.Count(err.Error(), cause.Error()) != 1 {
+			t.Fatalf("worker failure reported more than once: %v", err)
+		}
 	}
 }
 

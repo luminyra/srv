@@ -362,6 +362,9 @@ func (a *App) watch(c startedComponent) {
 		err = ErrExited
 	}
 	failure := &Error{Component: c.name, Phase: PhaseRun, Err: err}
+	if c.onRunFailure != nil {
+		c.onRunFailure()
+	}
 	a.failures = append(a.failures, failure)
 	a.cancel()
 	a.mu.Unlock()

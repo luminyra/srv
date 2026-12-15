@@ -109,7 +109,7 @@ cfg.Lifecycle.Logger = logger
 app := srv.New(cfg.Lifecycle)
 ```
 
-`Config.Validate` checks that `DrainDelay + WithdrawTimeout < ShutdownTimeout`. Workers that finish during shutdown report errors other than context cancellation. Reserve SIGHUP for configuration reloads and SIGUSR2 for upgrades.
+`Config.Validate` checks that `DrainDelay + WithdrawTimeout < ShutdownTimeout`. An early worker failure is reported once in PhaseRun. Workers that finish during shutdown report errors other than context cancellation. Reserve SIGHUP for configuration reloads and SIGUSR2 for upgrades.
 
 ## Register components
 

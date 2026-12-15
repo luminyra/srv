@@ -3,6 +3,7 @@ package srv
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 )
 
 // Worker runs a background task until its shutdown stage cancels the task
@@ -17,9 +18,11 @@ func Worker(name string, run func(ctx context.Context) error) Component {
 	}
 	var cancel context.CancelFunc
 	var runErr error
+	var reported atomic.Bool
 	done := make(chan struct{})
 	return Component{
-		name: name,
+		name:         name,
+		onRunFailure: func() { reported.Store(true) },
 		start: func(ctx context.Context) error {
 			work, stop := context.WithCancel(context.WithoutCancel(ctx))
 			cancel = stop
@@ -38,7 +41,7 @@ func Worker(name string, run func(ctx context.Context) error) Component {
 			if err := waitForExit(ctx, done); err != nil {
 				return err
 			}
-			if errors.Is(runErr, context.Canceled) {
+			if reported.Load() || errors.Is(runErr, context.Canceled) {
 				return nil
 			}
 			return runErr
