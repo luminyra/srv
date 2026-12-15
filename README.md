@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/srv/logo.webp" alt="A brass rod links three colored keys on a stepped blue base beside a small status light." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/srv/logo-v5.webp" alt="Three wooden levers at different positions on a stepped base." width="96" height="96">
 
 # srv
 
