@@ -189,3 +189,30 @@ func TestStartupProbeAndLifecycleEvents(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkerFinishedDuringShutdown(t *testing.T) {
+	failure := errors.New("flush failed")
+	w := Worker("flush", func(context.Context) error { return failure })
+	ctx := t.Context()
+	if err := w.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.wait()
+	if err := w.shutdown(ctx); !errors.Is(err, failure) {
+		t.Fatal(err)
+	}
+}
+
+func TestShutdownBudgetValidation(t *testing.T) {
+	for _, tc := range []struct {
+		cfg Config
+		ok  bool
+	}{
+		{Config{}, true}, {Config{DrainDelay: time.Second, WithdrawTimeout: time.Second, ShutdownTimeout: 2 * time.Second}, false}, {Config{DrainDelay: time.Duration(1<<63 - 1), WithdrawTimeout: time.Second}, false}, {Config{WithdrawTimeout: -1}, false},
+	} {
+		v, ok := any(tc.cfg).(interface{ Validate() error })
+		if !ok || (v.Validate() == nil) != tc.ok {
+			t.Errorf("invalid validation for %v", tc.cfg)
+		}
+	}
+}

@@ -81,7 +81,7 @@ func upgradeChild() int {
 	return 0
 }
 
-// upgradeApp is a service that upgrades on SIGHUP or GET /upgrade. It prints
+// upgradeApp is a service that upgrades on SIGUSR2 or GET /upgrade. It prints
 // "ready <pid> <addr>" once it can be upgraded, "slow <pid>" when a slow
 // request arrives, and "exit <pid> <error>" when its App returns. A process
 // started by an upgrade exits with status 3 before it is ready when
@@ -89,7 +89,7 @@ func upgradeChild() int {
 func upgradeApp() int {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	u, err := NewUpgrader(UpgradeConfig{
-		Signal:       syscall.SIGHUP,
+		Signal:       syscall.SIGUSR2,
 		PIDFile:      os.Getenv("SRV_UPGRADE_TEST_PID"),
 		ReadyTimeout: 10 * time.Second,
 		Logger:       logger,
@@ -728,7 +728,7 @@ func killLater(t *testing.T, pid string) {
 	t.Cleanup(func() { syscall.Kill(n, syscall.SIGKILL) })
 }
 
-// A real binary upgrade: the first generation takes SIGHUP, hands its
+// A real binary upgrade: the first generation takes SIGUSR2, hands its
 // listener to a new process and drains, finishing a request already in
 // flight, while new connections keep being served without a failure.
 func TestUpgradeEndToEnd(t *testing.T) {
@@ -777,7 +777,7 @@ func TestUpgradeEndToEnd(t *testing.T) {
 	}()
 	lines.expect("slow " + pid1)
 	n1, _ := strconv.Atoi(pid1)
-	if err := syscall.Kill(n1, syscall.SIGHUP); err != nil {
+	if err := syscall.Kill(n1, syscall.SIGUSR2); err != nil {
 		t.Fatal(err)
 	}
 	ready := lines.expect("ready ")

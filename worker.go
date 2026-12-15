@@ -34,12 +34,6 @@ func Worker(name string, run func(ctx context.Context) error) Component {
 			return runErr
 		},
 		shutdown: func(ctx context.Context) error {
-			select {
-			case <-done:
-				cancel()
-				return nil // The monitor reported an early exit.
-			default:
-			}
 			cancel()
 			if err := waitForExit(ctx, done); err != nil {
 				return err

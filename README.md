@@ -109,6 +109,8 @@ cfg.Lifecycle.Logger = logger
 app := srv.New(cfg.Lifecycle)
 ```
 
+`Config.Validate` checks that `DrainDelay + WithdrawTimeout < ShutdownTimeout`. Workers that finish during shutdown report errors other than context cancellation. Reserve SIGHUP for configuration reloads and SIGUSR2 for upgrades.
+
 ## Register components
 
 - Use `Serve` for an endpoint with `Start`, `Wait`, and `Shutdown`. It is shut
@@ -256,7 +258,7 @@ alone:
 
 ```go
 upgrader, err := srv.NewUpgrader(srv.UpgradeConfig{
-	Signal:  syscall.SIGHUP,    // or call upgrader.Upgrade(ctx), for example from an admin endpoint
+	Signal:  syscall.SIGUSR2,    // or call upgrader.Upgrade(ctx), for example from an admin endpoint
 	PIDFile: "/run/orders.pid", // optional: names the current generation
 })
 if err != nil {
@@ -270,7 +272,7 @@ app.Add(
 return app.Run(ctx) // nil after a handoff
 ```
 
-Install the new binary over the old one and send `SIGHUP`. The handoff then
+Install the new binary over the old one and send `SIGUSR2`. The handoff then
 runs like this:
 
 1. `Upgrade` starts the binary at `UpgradeConfig.Path`, by default the

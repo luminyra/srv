@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Keep errors from workers finishing during shutdown, validate shutdown budgets and recommend SIGUSR2 for upgrades alongside SIGHUP reloads.
+
 ## [0.5.0] - 2026-12-15
 
 Released as `v0.5.0`.

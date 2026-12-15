@@ -49,6 +49,21 @@ type Config struct {
 	Logger *slog.Logger `yaml:"-" json:"-"`
 }
 
+// Validate checks that readiness withdrawal and draining leave time for shutdown.
+func (c Config) Validate() error {
+	if c.DrainDelay < 0 || c.WithdrawTimeout < 0 || c.ShutdownTimeout < 0 {
+		return errors.New("srv: negative shutdown duration")
+	}
+	total := c.ShutdownTimeout
+	if total == 0 {
+		total = 30 * time.Second
+	}
+	if c.DrainDelay >= total-c.WithdrawTimeout {
+		return errors.New("srv: drain_delay plus withdraw_timeout must be less than shutdown_timeout")
+	}
+	return nil
+}
+
 // App coordinates the lifecycle of a service. Create it with New.
 type App struct {
 	cfg Config

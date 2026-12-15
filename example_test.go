@@ -149,14 +149,14 @@ func ExampleApp_Probe() {
 	// cache true
 }
 
-// Replace the running binary without refusing connections: on SIGHUP the
+// Replace the running binary without refusing connections: on SIGUSR2 the
 // upgrader starts the binary at the same path with the listening socket,
 // waits until the new process is ready, and the old process then drains
 // and exits through its App. A process started this way gets the socket
 // back from Bind instead of listening afresh.
 func ExampleUpgrader() {
 	upgrader, err := srv.NewUpgrader(srv.UpgradeConfig{
-		Signal:  syscall.SIGHUP,
+		Signal:  syscall.SIGUSR2,
 		PIDFile: "/run/orders.pid", // a supervisor signals the current generation
 	})
 	if err != nil {

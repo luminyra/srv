@@ -34,7 +34,7 @@ const upgradeEnv = "SRV_UPGRADE_FDS"
 // UpgradeConfig controls an Upgrader.
 type UpgradeConfig struct {
 	// Signal, if not nil, triggers Upgrade while the Upgrader runs as an App
-	// endpoint, between its Start and Shutdown. syscall.SIGHUP is usual.
+	// endpoint, between its Start and Shutdown. syscall.SIGUSR2 is usual.
 	Signal os.Signal `yaml:"-" json:"-"`
 	// Path is the binary to start. The default is os.Executable, resolved
 	// at each Upgrade, so a binary replaced on disk is the one started.
