@@ -23,22 +23,22 @@ type ListenConfig struct {
 	// connections across them. It is supported on Linux, macOS and the
 	// BSDs; elsewhere Listen fails with an error that wraps
 	// errors.ErrUnsupported.
-	ReusePort bool `yaml:"reuse_port" json:"reuse_port" env:"REUSE_PORT" usage:"set SO_REUSEPORT on listening sockets"`
+	ReusePort bool `toml:"reuse_port" json:"reuse_port" env:"REUSE_PORT" usage:"set SO_REUSEPORT on listening sockets"`
 	// ReuseAddr sets SO_REUSEADDR. Go already sets it on Unix TCP
 	// listeners, so it matters for ListenPacket. It is supported on Unix
 	// only.
-	ReuseAddr bool `yaml:"reuse_addr" json:"reuse_addr" env:"REUSE_ADDR" usage:"set SO_REUSEADDR on listening sockets"`
+	ReuseAddr bool `toml:"reuse_addr" json:"reuse_addr" env:"REUSE_ADDR" usage:"set SO_REUSEADDR on listening sockets"`
 	// KeepAlive is the keep-alive period of accepted TCP connections when
 	// KeepAliveConfig is not enabled, as in net.ListenConfig: zero uses
 	// the default of 15 seconds and a negative value disables keep-alive.
-	KeepAlive time.Duration `yaml:"keep_alive" json:"keep_alive" env:"KEEP_ALIVE" usage:"keep-alive period of accepted TCP connections; negative to disable"`
+	KeepAlive time.Duration `toml:"keep_alive" json:"keep_alive" env:"KEEP_ALIVE" usage:"keep-alive period of accepted TCP connections; negative to disable"`
 	// KeepAliveConfig, when enabled, sets the idle time, the probe interval
 	// and the probe count of accepted TCP connections, as in
 	// net.ListenConfig.
-	KeepAliveConfig net.KeepAliveConfig `yaml:"-" json:"-"`
+	KeepAliveConfig net.KeepAliveConfig `toml:"-" json:"-"`
 	// Control, if not nil, runs after the options above are set, with the
 	// arguments of net.ListenConfig.Control, for other socket options.
-	Control func(network, address string, c syscall.RawConn) error `yaml:"-" json:"-"`
+	Control func(network, address string, c syscall.RawConn) error `toml:"-" json:"-"`
 }
 
 // Listen announces on the local network address with the configured options.

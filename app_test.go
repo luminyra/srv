@@ -472,14 +472,14 @@ func TestCleanupOwnershipStartsAtRegistration(t *testing.T) {
 
 func TestConfigTags(t *testing.T) {
 	for field := range reflect.TypeFor[Config]().Fields() {
-		yaml, json := field.Tag.Get("yaml"), field.Tag.Get("json")
+		tomlKey, json := field.Tag.Get("toml"), field.Tag.Get("json")
 		switch field.Type.Kind() {
 		case reflect.Func, reflect.Pointer:
-			if yaml != "-" || json != "-" || field.Tag.Get("env") != "" {
+			if tomlKey != "-" || json != "-" || field.Tag.Get("env") != "" {
 				t.Errorf("%s is not configurable but has tags %q", field.Name, field.Tag)
 			}
 		default:
-			if yaml == "" || yaml != json || field.Tag.Get("env") != strings.ToUpper(yaml) || field.Tag.Get("usage") == "" {
+			if tomlKey == "" || tomlKey != json || field.Tag.Get("env") != strings.ToUpper(tomlKey) || field.Tag.Get("usage") == "" {
 				t.Errorf("%s has tags %q", field.Name, field.Tag)
 			}
 		}

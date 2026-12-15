@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+Released as `v0.7.0`.
+
+### Changed
+
+- Configuration structs carry `toml` tags instead of `yaml` tags, so services load them from TOML files with `github.com/luminyra/codec/toml` and `conf`. YAML configuration files no longer fill them. The README examples use TOML.
+
 ## [0.6.0] - 2026-12-15
 
 Released as `v0.6.0`.

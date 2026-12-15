@@ -35,27 +35,27 @@ const upgradeEnv = "SRV_UPGRADE_FDS"
 type UpgradeConfig struct {
 	// Signal, if not nil, triggers Upgrade while the Upgrader runs as an App
 	// endpoint, between its Start and Shutdown. syscall.SIGUSR2 is usual.
-	Signal os.Signal `yaml:"-" json:"-"`
+	Signal os.Signal `toml:"-" json:"-"`
 	// Path is the binary to start. The default is os.Executable, resolved
 	// at each Upgrade, so a binary replaced on disk is the one started.
-	Path string `yaml:"path" json:"path" env:"PATH" usage:"binary started by an upgrade; empty for the running executable"`
+	Path string `toml:"path" json:"path" env:"PATH" usage:"binary started by an upgrade; empty for the running executable"`
 	// Args are the new process's arguments, without the program name. Nil
 	// passes os.Args[1:].
-	Args []string `yaml:"args" json:"args" env:"ARGS" usage:"arguments of the binary started by an upgrade; empty for the current ones"`
+	Args []string `toml:"args" json:"args" env:"ARGS" usage:"arguments of the binary started by an upgrade; empty for the current ones"`
 	// Env is the new process's environment. Nil passes os.Environ().
-	Env []string `yaml:"-" json:"-"`
+	Env []string `toml:"-" json:"-"`
 	// ReadyTimeout bounds the wait for the new process to become ready.
 	// The process is killed when it expires. The default is one minute.
-	ReadyTimeout time.Duration `yaml:"ready_timeout" json:"ready_timeout" env:"READY_TIMEOUT" default:"1m" usage:"time allowed for an upgraded process to become ready"`
+	ReadyTimeout time.Duration `toml:"ready_timeout" json:"ready_timeout" env:"READY_TIMEOUT" default:"1m" usage:"time allowed for an upgraded process to become ready"`
 	// PIDFile, if set, receives the process ID when the process becomes
 	// ready, so that a supervisor can signal the current generation.
-	PIDFile string `yaml:"pid_file" json:"pid_file" env:"PID_FILE" usage:"file that receives the process ID once ready; empty for none"`
+	PIDFile string `toml:"pid_file" json:"pid_file" env:"PID_FILE" usage:"file that receives the process ID once ready; empty for none"`
 	// Listen configures the sockets that are not inherited. Inherited
 	// sockets keep the options their creator set, and the keep-alive
 	// settings are applied to their accepted connections.
-	Listen ListenConfig `yaml:"listen" json:"listen" env:"LISTEN"`
+	Listen ListenConfig `toml:"listen" json:"listen" env:"LISTEN"`
 	// Logger receives upgrade events. The default is slog.Default().
-	Logger *slog.Logger `yaml:"-" json:"-"`
+	Logger *slog.Logger `toml:"-" json:"-"`
 }
 
 // Upgrader replaces a running process with a new binary without refusing

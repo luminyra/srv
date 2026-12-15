@@ -98,11 +98,11 @@ and forced shutdown. Its dependencies live in a separate example module.
 
 ## Load the lifecycle settings
 
-`srv.Config` carries `yaml`, `json`, `env`, `default` and `usage` tags, so it can be a section of a service's configuration loaded by [conf](https://pkg.go.dev/github.com/luminyra/conf); `srv` itself does not depend on conf. `OnEvent` and `Logger` are not configurable and are set in code:
+`srv.Config` carries `toml`, `json`, `env`, `default` and `usage` tags, so it can be a section of a service's configuration loaded by [conf](https://pkg.go.dev/github.com/luminyra/conf); `srv` itself does not depend on conf. `OnEvent` and `Logger` are not configurable and are set in code:
 
 ```go
 type Config struct {
-	Lifecycle srv.Config `yaml:"lifecycle" env:"LIFECYCLE"` // APP_LIFECYCLE_SHUTDOWN_TIMEOUT=45s
+	Lifecycle srv.Config `toml:"lifecycle" env:"LIFECYCLE"` // APP_LIFECYCLE_SHUTDOWN_TIMEOUT=45s
 }
 
 cfg.Lifecycle.Logger = logger
