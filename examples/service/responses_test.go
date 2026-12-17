@@ -222,8 +222,9 @@ func TestWebSocketErrorAfterUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, _, err = socket.ReadMessage()
-			if closed, ok := errors.AsType[*ws.CloseError](err); !ok || closed.Code != ws.CloseInternalError || closed.Reason != "stream failed" {
-				t.Fatalf("close = %v, want 1011 stream failed", err)
+			// The gateway closes with 4000 plus the backend's gRPC code.
+			if closed, ok := errors.AsType[*ws.CloseError](err); !ok || closed.Code != 4000+int(codes.InvalidArgument) {
+				t.Fatalf("close = %v, want %d", err, 4000+int(codes.InvalidArgument))
 			}
 		})
 	}
