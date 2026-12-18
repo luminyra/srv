@@ -18,7 +18,10 @@ import (
 // A minimal HTTP service. Real services pass srv.SignalContext to Run; this
 // example stops itself after one readiness request.
 func Example() {
-	app := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	app, err := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", app.ReadyHandler())
 	mux.Handle("GET /livez", srv.LiveHandler())
@@ -86,7 +89,10 @@ func ExampleHTTP() {
 // Members of Together start in order but stop in parallel, as one stage that
 // finishes before the earlier stages stop.
 func ExampleTogether() {
-	app := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	app, err := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		panic(err)
+	}
 	var mu sync.Mutex
 	var stopped []string
 	member := func(name string) srv.Component {
@@ -129,7 +135,10 @@ func ExampleTogether() {
 
 // Probe reports each failing dependency check as a *srv.CheckError.
 func ExampleApp_Probe() {
-	app := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	app, err := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		panic(err)
+	}
 	errOffline := errors.New("offline")
 	app.Check("cache", func(context.Context) error { return errOffline })
 	app.Check("db", func(context.Context) error { return nil })
@@ -162,7 +171,10 @@ func ExampleUpgrader() {
 	if err != nil {
 		panic(err)
 	}
-	app := srv.New(srv.Config{DrainDelay: 5 * time.Second})
+	app, err := srv.New(srv.Config{DrainDelay: 5 * time.Second})
+	if err != nil {
+		panic(err)
+	}
 	web := srv.HTTP(":8080", &http.Server{ReadHeaderTimeout: 5 * time.Second}).Bind(upgrader)
 	app.Add(
 		srv.Serve("upgrader", upgrader), // ready with the app, so it signals the old process then

@@ -16,7 +16,11 @@ func main() {
 	ctx, stop := srv.SignalContext(context.Background())
 	defer stop()
 
-	app := srv.New(srv.Config{})
+	app, err := srv.New(srv.Config{})
+	if err != nil {
+		slog.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", app.ReadyHandler())
 	mux.Handle("GET /livez", srv.LiveHandler())
@@ -43,7 +47,7 @@ func main() {
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	app.Add(srv.Serve("http", srv.HTTP("127.0.0.1:8080", server)))
-	err := app.Run(ctx)
+	err = app.Run(ctx)
 	if ctx.Err() != nil {
 		// The cause names the signal that started shutdown.
 		slog.Info("service stopped", "cause", context.Cause(ctx))

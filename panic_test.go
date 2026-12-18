@@ -156,7 +156,7 @@ func (panickyWait) Wait() error { panic("wait failed") }
 func TestSetReadyPanicIsLogged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		app := New(Config{Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		app := mustNew(Config{Logger: slog.New(slog.NewTextHandler(&log, nil))})
 		endpoint := fakeServer()
 		endpoint.readiness = func(ready bool) {
 			if !ready {
@@ -273,7 +273,7 @@ func TestCheckPanicAfterEveryWaiterLeft(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
 		var failed atomic.Int32
-		app := New(Config{
+		app := mustNew(Config{
 			Logger: slog.New(slog.NewTextHandler(&log, nil)),
 			OnEvent: func(e Event) {
 				if e.Kind == EventCheckFailed {

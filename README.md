@@ -26,7 +26,11 @@ func main() {
 
 	db := openDB() // an initialized resource with Close
 
-	app := srv.New(srv.Config{DrainDelay: 5 * time.Second})
+	app, err := srv.New(srv.Config{DrainDelay: 5 * time.Second})
+	if err != nil {
+		slog.Error("invalid lifecycle configuration", "err", err)
+		os.Exit(2)
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /startz", app.StartedHandler())
 	mux.Handle("GET /readyz", app.ReadyHandler())
@@ -57,10 +61,16 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return srv.UsageError(err) // printed to stderr, exit status 2
 	}
-	// ... build the app ...
+	app, err := srv.New(cfg.Lifecycle)
+	if err != nil {
+		return srv.UsageError(err)
+	}
+	// ... register components ...
 	return app.Run(ctx) // ctx ends on SIGINT or SIGTERM
 }
 ```
+
+`srv.Version()` returns the binary's version for a `version` command or a log attribute: the main module version, such as `v1.4.0`, else the VCS revision with `+dirty` for local changes, else `devel`.
 
 `Main` gives `run` a context from `SignalContext` and exits with 0 when it returns nil or a `flag.ErrHelp`, 2 for a `UsageError`, and 1 for any other error, which it logs with `slog.Default` as `stopped`.
 
@@ -106,10 +116,13 @@ type Config struct {
 }
 
 cfg.Lifecycle.Logger = logger
-app := srv.New(cfg.Lifecycle)
+app, err := srv.New(cfg.Lifecycle) // validates the configuration
+if err != nil {
+	return srv.UsageError(err)
+}
 ```
 
-`Config.Validate` checks that `DrainDelay + WithdrawTimeout < ShutdownTimeout`. An early worker failure is reported once in PhaseRun. Workers that finish during shutdown report errors other than context cancellation. Reserve SIGHUP for configuration reloads and SIGUSR2 for upgrades.
+`New` returns the error of `Config.Validate`, which checks that `DrainDelay + WithdrawTimeout < ShutdownTimeout` and that no shutdown duration is negative. An early worker failure is reported once in PhaseRun. Workers that finish during shutdown report errors other than context cancellation. Reserve SIGHUP for configuration reloads and SIGUSR2 for upgrades.
 
 ## Register components
 
@@ -193,7 +206,7 @@ default, so the default withdrawal wait cuts it short. Give it room, and keep
 the drain delay and the stages within the shutdown budget:
 
 ```go
-app := srv.New(srv.Config{
+app, err := srv.New(srv.Config{
 	WithdrawTimeout: 6 * time.Second,  // the Announcer's Timeout plus a margin
 	DrainDelay:      5 * time.Second,  // starts once the instance is deregistered
 	ShutdownTimeout: 30 * time.Second, // withdrawal + drain + every stage

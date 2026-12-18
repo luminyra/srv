@@ -189,10 +189,18 @@ func TestWaitIsBoundedAfterShutdown(t *testing.T) {
 	})
 }
 
-func TestDrainDelayCannotExceedBudget(t *testing.T) {
+func TestDrainDelayStaysWithinBudget(t *testing.T) {
+	if _, err := New(Config{DrainDelay: time.Minute, ShutdownTimeout: time.Second}); err == nil {
+		t.Fatal("New accepted a drain delay longer than the shutdown budget")
+	}
 	synctest.Test(t, func(t *testing.T) {
-		app := testApp(Config{DrainDelay: time.Minute, ShutdownTimeout: time.Second})
-		app.Add(Cleanup("shared", func(ctx context.Context) error { return ctx.Err() }))
+		// The drain delay leaves the last stage too little time: it fails
+		// when the budget ends instead of extending shutdown.
+		app := testApp(Config{DrainDelay: 900 * time.Millisecond, ShutdownTimeout: time.Second})
+		app.Add(Cleanup("shared", func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}))
 		done := backgroundRun(t, app)
 		synctest.Wait()
 		start := time.Now()

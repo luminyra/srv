@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Version` returns the version of the running binary: the main module version, else the VCS revision with `+dirty` for a modified working tree, else `devel`. It replaces the `version()` function that services copy into their `main` package.
+
+### Changed
+
+- **Breaking:** `New` returns `(*App, error)` and validates its configuration with `Config.Validate`, returning that error and no `App` when, for example, `DrainDelay + WithdrawTimeout` does not leave time within `ShutdownTimeout`. Before, an invalid configuration was accepted. Replace `app := srv.New(cfg)` with `app, err := srv.New(cfg)` and handle the error, for example with `return srv.UsageError(err)` under `Main`.
+
 ## [0.7.0] - 2026-12-16
 
 Released as `v0.7.0`.

@@ -71,7 +71,16 @@ func (e *fakeEndpoint) finish() { e.exited.Do(func() { close(e.exit) }) }
 
 func testApp(cfg Config) *App {
 	cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(cfg)
+	return mustNew(cfg)
+}
+
+// mustNew is New for configurations that the test knows to be valid.
+func mustNew(cfg Config) *App {
+	app, err := New(cfg)
+	if err != nil {
+		panic(err)
+	}
+	return app
 }
 
 func backgroundRun(t *testing.T, app *App) <-chan error {
@@ -186,7 +195,7 @@ func TestOrderedStartupAndShutdown(t *testing.T) {
 
 func TestStartupFailureRollsBackPartialStage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		app := testApp(Config{DrainDelay: time.Minute})
+		app := testApp(Config{DrainDelay: time.Minute, ShutdownTimeout: 2 * time.Minute})
 		startFailure := errors.New("startup failed")
 		rollbackFailure := errors.New("rollback failed")
 		var order []string
@@ -348,7 +357,7 @@ func TestTogetherAndRepeatedStop(t *testing.T) {
 }
 
 func TestRegistrationAndSingleRun(t *testing.T) {
-	app := New(Config{})
+	app := mustNew(Config{})
 	if app.cfg.ShutdownTimeout != 30*time.Second || app.cfg.StageReserve != time.Second ||
 		app.cfg.CheckTimeout != 2*time.Second || app.cfg.Logger != slog.Default() {
 		t.Fatalf("unexpected defaults: %+v", app.cfg)
@@ -485,7 +494,7 @@ func TestConfigTags(t *testing.T) {
 		}
 	}
 	// The defaults in the tags are the ones New fills in.
-	defaults := New(Config{}).cfg
+	defaults := mustNew(Config{}).cfg
 	for name, want := range map[string]time.Duration{
 		"ShutdownTimeout": defaults.ShutdownTimeout,
 		"StageReserve":    defaults.StageReserve,

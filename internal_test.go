@@ -13,7 +13,10 @@ import (
 // The internal server answers while the components after it start, and says
 // that the app is not ready until they have.
 func TestInternalServer(t *testing.T) {
-	app := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	app, err := srv.New(srv.Config{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := app.InternalServer("127.0.0.1:0", map[string]http.Handler{
 		"GET /metrics": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "metrics") }),
 	})

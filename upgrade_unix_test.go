@@ -113,7 +113,7 @@ func upgradeApp() int {
 		fmt.Fprint(w, u.Upgrade(r.Context()))
 	})
 	web := HTTP("127.0.0.1:0", &http.Server{Handler: mux}).Bind(u)
-	app := New(Config{
+	app := mustNew(Config{
 		Logger:          logger,
 		ShutdownTimeout: 10 * time.Second,
 		OnEvent: func(e Event) {
@@ -609,7 +609,7 @@ func TestUpgradeApp(t *testing.T) {
 		io.WriteString(w, "parent")
 	})}).Bind(u)
 	var logs syncBuffer
-	app := New(Config{
+	app := mustNew(Config{
 		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 		OnEvent: func(e Event) {
 			if e.Kind == EventReady {

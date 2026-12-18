@@ -136,7 +136,7 @@ func TestStartupProbeAndLifecycleEvents(t *testing.T) {
 		var log bytes.Buffer
 		var events []Event
 		fail := errors.New("offline")
-		app := New(Config{
+		app := mustNew(Config{
 			Logger:       slog.New(slog.NewTextHandler(&log, nil)),
 			StartTimeout: 5 * time.Second,
 			DrainDelay:   time.Second,
@@ -217,6 +217,14 @@ func TestShutdownBudgetValidation(t *testing.T) {
 		v, ok := any(tc.cfg).(interface{ Validate() error })
 		if !ok || (v.Validate() == nil) != tc.ok {
 			t.Errorf("invalid validation for %v", tc.cfg)
+		}
+		// New refuses what Validate refuses, with the same error.
+		app, err := New(tc.cfg)
+		if (err == nil) != tc.ok || (app == nil) == tc.ok {
+			t.Errorf("New(%v) = %v, %v", tc.cfg, app, err)
+		}
+		if !tc.ok && err.Error() != tc.cfg.Validate().Error() {
+			t.Errorf("New(%v) error = %v, want the Validate error", tc.cfg, err)
 		}
 	}
 }

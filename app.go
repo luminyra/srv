@@ -84,8 +84,12 @@ type App struct {
 	startupComplete atomic.Bool
 }
 
-// New creates an app with the supplied configuration and fills in defaults.
-func New(cfg Config) *App {
+// New validates cfg with [Config.Validate], fills in defaults and creates an
+// app. It returns the validation error and no app when cfg is invalid.
+func New(cfg Config) (*App, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	if cfg.ShutdownTimeout <= 0 {
 		cfg.ShutdownTimeout = 30 * time.Second
 	}
@@ -98,7 +102,7 @@ func New(cfg Config) *App {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &App{cfg: cfg, names: make(map[string]struct{})}
+	return &App{cfg: cfg, names: make(map[string]struct{})}, nil
 }
 
 // Add appends components in dependency order and panics on invalid names or

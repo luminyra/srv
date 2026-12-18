@@ -133,7 +133,10 @@ func newService(cfg config, logger *slog.Logger) (*service, error) {
 	reflection.Register(endpoint.Server())
 
 	cfg.lifecycle.Logger = logger
-	app := srv.New(cfg.lifecycle)
+	app, err := srv.New(cfg.lifecycle)
+	if err != nil {
+		return nil, errors.Join(err, endpoint.Close(), container.Close(context.Background()))
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /startz", app.StartedHandler())
 	mux.Handle("GET /readyz", app.ReadyHandler())
