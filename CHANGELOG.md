@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
+Released as `v0.8.0`.
+
 ### Added
 
 - `Version` returns the version of the running binary: the main module version, else the VCS revision with `+dirty` for a modified working tree, else `devel`. It replaces the `version()` function that services copy into their `main` package.
