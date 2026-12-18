@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-18
+
+Released as `v0.8.1`.
+
 ### Changed
 
 - A panic in a component's `Start`, `Wait`, `Shutdown` or `Close`, in a `Worker` function, or in a check is now reported as a `*conc.Panic` from `github.com/luminyra/conc` v0.5.0 instead of an `*errs.Error`. It keeps the panic value and stack and unwraps a panicked error, but its text changes from `panic: <value>` to `conc: task panicked: <value>` followed by the stack, and it is logged as that text instead of as a structured `errs` value. Use `errors.AsType[*conc.Panic]` to recognize it. Panics in `SetReady` and `Config.OnEvent`, which are only logged, are unchanged.
