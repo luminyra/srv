@@ -263,7 +263,7 @@ func (a *App) startComponent(ctx context.Context, c Component) (bool, error) {
 	if a.cfg.StartTimeout > 0 {
 		err = a.startTimed(ctx, c)
 	} else {
-		err = protect(func() error { return c.start(ctx) })
+		err = conc.Protect(func() error { return c.start(ctx) })
 	}
 	switch {
 	case err == nil:
@@ -288,7 +288,7 @@ func (a *App) startTimed(ctx context.Context, c Component) error {
 	timer := time.AfterFunc(a.cfg.StartTimeout, func() { cancel(context.DeadlineExceeded) })
 	result := make(chan error)
 	go func() {
-		err := protect(func() error { return c.start(step) })
+		err := conc.Protect(func() error { return c.start(step) })
 		// Stop fails once the limit has passed, and step is canceled then.
 		if timer.Stop() && step.Err() == nil {
 			select {
@@ -349,7 +349,7 @@ func (a *App) waitLate(ctx context.Context) error {
 
 func (a *App) watch(c startedComponent) {
 	defer close(c.exited)
-	err := protect(c.wait)
+	err := conc.Protect(c.wait)
 	a.mu.Lock()
 	if a.closing {
 		a.mu.Unlock()

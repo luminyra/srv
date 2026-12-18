@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luminyra/errs"
+	"github.com/luminyra/conc"
 )
 
 func (a *App) shutdown(ctx context.Context, stages [][]startedComponent, running bool) error {
@@ -114,30 +114,10 @@ func waitForExit(ctx context.Context, exited <-chan struct{}) error {
 	}
 }
 
-// callBounded calls call and waits for it until ctx ends. The buffered result
-// lets call return after its caller has stopped waiting. A result that is
-// ready when ctx ends wins, and a panic in call is returned as an error.
+// callBounded calls call and waits for it until ctx ends. A result that is
+// ready when ctx ends wins, call keeps running in the background after the
+// wait ends, and a panic in call is returned as a *conc.Panic.
 func callBounded(ctx context.Context, call func() error) error {
-	result := make(chan error, 1)
-	go func() { result <- protect(call) }()
-	select {
-	case err := <-result:
-		return err
-	case <-ctx.Done():
-	}
-	select {
-	case err := <-result:
-		return err
-	default:
-		return ctx.Err()
-	}
-}
-
-// protect calls fn and turns a panic into an error that keeps the panic's
-// stack for logs.
-func protect(fn func() error) (err error) {
-	if p := errs.Recover(func() { err = fn() }); p != nil {
-		return p
-	}
+	_, err := conc.Bounded(ctx, 0, func(context.Context) (struct{}, error) { return struct{}{}, call() })
 	return err
 }

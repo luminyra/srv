@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
+
+	"github.com/luminyra/conc"
 )
 
 // Worker runs a background task until its shutdown stage cancels the task
@@ -28,7 +30,7 @@ func Worker(name string, run func(ctx context.Context) error) Component {
 			cancel = stop
 			go func() {
 				defer close(done)
-				runErr = protect(func() error { return run(work) })
+				runErr = conc.Protect(func() error { return run(work) })
 			}()
 			return nil
 		},

@@ -164,7 +164,7 @@ and stop the task in `Shutdown`, as endpoints do.
 
 A panic in a component's `Start`, `Wait`, `Shutdown`, `Close`, or `Worker`
 function is reported as that component's failure in the matching phase,
-with the panic's stack, and the app goes on with rollback or shutdown. A
+as a `*conc.Panic` with the panic's value and stack, and the app goes on with rollback or shutdown. A
 panicking `SetReady` is logged.
 
 `Config.OnEvent` receives synchronous notifications for component startup,

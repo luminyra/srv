@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/luminyra/conc"
 )
 
 func TestStartContextOutlivesTheStep(t *testing.T) {
@@ -80,11 +82,16 @@ func TestFailedTimedStartCancelsItsContextOnRollback(t *testing.T) {
 	})
 }
 
+func isPanic(err error) bool {
+	_, ok := errors.AsType[*conc.Panic](err)
+	return ok
+}
+
 func requirePanic(t *testing.T, err error, name string, phase Phase, value string) {
 	t.Helper()
 	for _, failure := range errorLeaves(err) {
 		if e, ok := errors.AsType[*Error](failure); ok && e.Component == name && e.Phase == phase &&
-			strings.Contains(e.Err.Error(), "panic: "+value) {
+			strings.Contains(e.Err.Error(), "conc: task panicked: "+value) && isPanic(e.Err) {
 			return
 		}
 	}
@@ -309,7 +316,7 @@ func TestCheckPanicAfterEveryWaiterLeft(t *testing.T) {
 
 		// The process is still alive and later probes report the panic.
 		err := app.Probe(t.Context())
-		if check, ok := errors.AsType[*CheckError](err); !ok || check.Name != "db" || !strings.Contains(err.Error(), "panic: driver bug") {
+		if check, ok := errors.AsType[*CheckError](err); !ok || check.Name != "db" || !strings.Contains(err.Error(), "conc: task panicked: driver bug") || !isPanic(err) {
 			t.Fatalf("probe after orphaned panic = %v", err)
 		}
 		app.Stop()
