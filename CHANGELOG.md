@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-20
+
+Released as `v0.8.2`.
+
+### Fixed
+
+- Starting a `Worker` or an `HTTP` endpoint a second time, for example by adding the same component to two apps, returns an error instead of panicking later on a doubly closed channel.
+
+### Changed
+
+- The upgrade end-to-end test waits for the second generation to serve instead of sleeping a fixed time; shutdown tests use `time.Until`.
+
 ## [0.8.1] - 2026-12-18
 
 Released as `v0.8.1`.

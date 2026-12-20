@@ -795,7 +795,12 @@ func TestUpgradeEndToEnd(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("first generation exit: %v", err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	// Keep the load going until it has reached the second generation.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if _, ok := seen.Load(pid2); ok {
+			break
+		}
+	}
 	close(stop)
 	load.Wait()
 	if _, ok := seen.Load(pid2); !ok || failed.Load() != 0 {

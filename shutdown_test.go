@@ -39,7 +39,7 @@ func TestShutdownTimeoutAndBlockedClose(t *testing.T) {
 		app.Add(Cleanup("shared", func(ctx context.Context) error {
 			times <- time.Now()
 			deadline, _ := ctx.Deadline()
-			if got := deadline.Sub(time.Now()); got != 2*time.Second {
+			if got := time.Until(deadline); got != 2*time.Second {
 				t.Errorf("cleanup budget = %s, want 2s", got)
 			}
 			<-ctx.Done()
@@ -74,7 +74,7 @@ func TestShutdownShrinksReservesAndPassesUnusedTime(t *testing.T) {
 		step := func(wait bool) func(context.Context) error {
 			return func(ctx context.Context) error {
 				end, _ := ctx.Deadline()
-				budgets <- end.Sub(time.Now())
+				budgets <- time.Until(end)
 				if wait {
 					<-ctx.Done()
 					return ctx.Err()

@@ -17,8 +17,9 @@ type HTTPServer struct {
 	done   chan struct{}
 	err    error
 
-	mu    sync.Mutex
-	bound net.Addr
+	mu      sync.Mutex
+	bound   net.Addr
+	started bool
 }
 
 // HTTP returns an endpoint that listens on addr during Start and serves s.
@@ -68,8 +69,15 @@ func (e *HTTPServer) Addr() net.Addr {
 }
 
 // Start listens on the configured address, with the Binder when one is set,
-// and serves in the background.
+// and serves in the background. An HTTPServer serves once: Start fails
+// after it has succeeded, so add the server to a single App.
 func (e *HTTPServer) Start(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// Serve changes the server, so check started before reading it.
+	if e.started {
+		return errors.New("srv: HTTP server " + e.addr + " already started")
+	}
 	if cfg := e.server.TLSConfig; cfg != nil &&
 		len(cfg.Certificates) == 0 && cfg.GetCertificate == nil && cfg.GetConfigForClient == nil {
 		return errors.New("srv: HTTP TLS requires a configured certificate source")
@@ -78,9 +86,7 @@ func (e *HTTPServer) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	e.mu.Lock()
-	e.bound = ln.Addr()
-	e.mu.Unlock()
+	e.started, e.bound = true, ln.Addr()
 	go func() {
 		defer close(e.done)
 		defer ln.Close()

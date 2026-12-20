@@ -42,6 +42,9 @@ func TestHTTPEndpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer endpoint.Close()
+			if err := endpoint.Start(t.Context()); err == nil {
+				t.Fatal("second Start succeeded")
+			}
 			resp, err := client.Get(mode + "://" + endpoint.Addr().String())
 			if err != nil {
 				t.Fatal(err)

@@ -53,6 +53,24 @@ func TestWorkerStopsInItsStage(t *testing.T) {
 	assertPanic(t, func() { Worker("background", nil) })
 }
 
+func TestWorkerStartsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := Worker("background", func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		if err := w.start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.start(t.Context()); err == nil || !strings.Contains(err.Error(), "already started") {
+			t.Fatalf("second start: %v", err)
+		}
+		if err := w.shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestWorkerExitsBeforeShutdown(t *testing.T) {
 	for _, cause := range []error{nil, context.Canceled, errors.New("fetch failed")} {
 		app := testApp(Config{})
