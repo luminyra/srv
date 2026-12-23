@@ -3,6 +3,7 @@ package srv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -49,10 +50,24 @@ type Config struct {
 	Logger *slog.Logger `toml:"-" json:"-"`
 }
 
-// Validate checks that readiness withdrawal and draining leave time for shutdown.
+// Validate checks that no duration is negative and that readiness withdrawal
+// and draining leave time for shutdown.
 func (c Config) Validate() error {
-	if c.DrainDelay < 0 || c.WithdrawTimeout < 0 || c.ShutdownTimeout < 0 {
-		return errors.New("srv: negative shutdown duration")
+	for _, f := range []struct {
+		name  string
+		value time.Duration
+	}{
+		{"start_timeout", c.StartTimeout},
+		{"drain_delay", c.DrainDelay},
+		{"shutdown_timeout", c.ShutdownTimeout},
+		{"stage_reserve", c.StageReserve},
+		{"withdraw_timeout", c.WithdrawTimeout},
+		{"check_timeout", c.CheckTimeout},
+		{"check_interval", c.CheckInterval},
+	} {
+		if f.value < 0 {
+			return fmt.Errorf("srv: %s must not be negative, got %v", f.name, f.value)
+		}
 	}
 	total := c.ShutdownTimeout
 	if total == 0 {
@@ -90,13 +105,13 @@ func New(cfg Config) (*App, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	if cfg.ShutdownTimeout <= 0 {
+	if cfg.ShutdownTimeout == 0 {
 		cfg.ShutdownTimeout = 30 * time.Second
 	}
-	if cfg.StageReserve <= 0 {
+	if cfg.StageReserve == 0 {
 		cfg.StageReserve = time.Second
 	}
-	if cfg.CheckTimeout <= 0 {
+	if cfg.CheckTimeout == 0 {
 		cfg.CheckTimeout = 2 * time.Second
 	}
 	if cfg.Logger == nil {

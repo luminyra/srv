@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `Config.Validate`, and so `New`, refuses a negative `StartTimeout`, `StageReserve`, `CheckTimeout` or `CheckInterval` and names the field. Before, a negative `StartTimeout` meant no limit, a negative `CheckInterval` turned periodic checks off, and the other two fell back to their defaults, so a typing error went unnoticed. Use zero for these.
+
 ## [0.8.2] - 2026-12-20
 
 Released as `v0.8.2`.

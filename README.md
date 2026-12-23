@@ -122,7 +122,7 @@ if err != nil {
 }
 ```
 
-`New` returns the error of `Config.Validate`, which checks that `DrainDelay + WithdrawTimeout < ShutdownTimeout` and that no shutdown duration is negative. An early worker failure is reported once in PhaseRun. Workers that finish during shutdown report errors other than context cancellation. A `Worker` and an `HTTP` endpoint run once: starting one again, for example from a second `App`, fails instead of panicking. Reserve SIGHUP for configuration reloads and SIGUSR2 for upgrades.
+`New` returns the error of `Config.Validate`, which checks that `DrainDelay + WithdrawTimeout < ShutdownTimeout` and that no duration is negative. An early worker failure is reported once in PhaseRun. Workers that finish during shutdown report errors other than context cancellation. A `Worker` and an `HTTP` endpoint run once: starting one again, for example from a second `App`, fails instead of panicking. Reserve SIGHUP for configuration reloads and SIGUSR2 for upgrades.
 
 ## Register components
 

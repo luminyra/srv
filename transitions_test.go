@@ -225,12 +225,14 @@ func TestWorkerFinishedDuringShutdown(t *testing.T) {
 	}
 }
 
-func TestShutdownBudgetValidation(t *testing.T) {
+func TestConfigValidation(t *testing.T) {
 	for _, tc := range []struct {
 		cfg Config
 		ok  bool
 	}{
 		{Config{}, true}, {Config{DrainDelay: time.Second, WithdrawTimeout: time.Second, ShutdownTimeout: 2 * time.Second}, false}, {Config{DrainDelay: time.Duration(1<<63 - 1), WithdrawTimeout: time.Second}, false}, {Config{WithdrawTimeout: -1}, false},
+		{Config{DrainDelay: -1}, false}, {Config{ShutdownTimeout: -1}, false}, {Config{StartTimeout: -1}, false},
+		{Config{StageReserve: -1}, false}, {Config{CheckTimeout: -1}, false}, {Config{CheckInterval: -1}, false},
 	} {
 		v, ok := any(tc.cfg).(interface{ Validate() error })
 		if !ok || (v.Validate() == nil) != tc.ok {
