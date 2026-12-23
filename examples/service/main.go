@@ -116,8 +116,9 @@ func newService(cfg config, logger *slog.Logger) (*service, error) {
 		return nil, err
 	}
 
-	unary, streams := mw.ServerChain(mw.Recover(logger), mw.Propagate(), mw.Deadline(mw.DeadlineConfig{}))
+	unary, streams := mw.ServerChain(mw.Propagate(), mw.Deadline(mw.DeadlineConfig{}))
 	endpoint := rpc.NewEndpoint(cfg.grpcAddr, rpc.Options{
+		Logger:             logger,
 		UnaryInterceptors:  unary,
 		StreamInterceptors: streams,
 	})
