@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
+Released as `v0.10.0`.
+
 ### Added
 
 - `App.Run` tells systemd when the service is ready, if its unit has `Type=notify`. `systemctl start` and `restart` then wait for the startup steps, such as migrations, and fail if one of them does. Elsewhere, without `NOTIFY_SOCKET` in the environment, nothing changes.
