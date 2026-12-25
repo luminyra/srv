@@ -168,6 +168,7 @@ func (a *App) Stop() {
 }
 
 // Run starts the registered components and blocks until shutdown finishes.
+// Under a systemd unit of Type=notify, it tells systemd once all have started.
 // Run may be called only once.
 func (a *App) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
@@ -196,6 +197,9 @@ func (a *App) Run(ctx context.Context) error {
 	if running {
 		a.emit(Event{Kind: EventReady})
 		a.cfg.Logger.Info("service ready")
+		if err := notifyReady(); err != nil {
+			a.cfg.Logger.Error("notify systemd", "err", err)
+		}
 		a.run(runCtx, stages)
 	}
 

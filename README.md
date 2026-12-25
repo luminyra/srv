@@ -327,6 +327,22 @@ generations register separately and the old one's deregistration leaves the
 new one's entry in place. If you set `Instance.ID` yourself, make it differ
 between generations too.
 
+## Run under systemd
+
+Give the unit `Type=notify`:
+
+```ini
+[Service]
+Type=notify
+ExecStart=/opt/orders/orders -config /etc/orders/orders.toml
+```
+
+`App.Run` then tells systemd when every component has started, so
+`systemctl start` and `restart` wait for startup steps such as migrations, and
+fail if one of them does. systemd waits `TimeoutStartSec`, 90 seconds by
+default. It hears about startup only: a dependency check that fails later
+shows in `ReadyHandler`, not in `systemctl status`.
+
 ## Development
 
 Run `make check` to check formatting and module files, run `go vet`, and run
