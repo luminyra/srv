@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-29
+
+Released as `v0.10.1`.
+
+### Dependencies
+
+- [`srv`](https://github.com/luminyra/srv/compare/v0.10.0...v0.10.1) updates its Go module dependencies, including `conc v0.6.0`.
+
 ## [0.10.0] - 2026-12-26
 
 Released as `v0.10.0`.
