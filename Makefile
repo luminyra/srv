@@ -13,7 +13,8 @@ fmt: ## Format Go files
 	gofmt -w .
 
 fmt-check: ## Check Go formatting
-	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
+	@files="$$(gofmt -l .)" || exit 1; \
+	test -z "$$files" || { echo "Run gofmt on:"; echo "$$files"; exit 1; }
 
 TIDY = GOWORK=off $(GO) mod tidy -diff
 
@@ -30,17 +31,17 @@ race: ## Run shuffled tests with the race detector
 	$(GO) test -race -count=1 -shuffle=on ./...
 
 fix: ## Fail if go fix would change a file in any module (the CI gate)
-	@status=0; for mod in $$(find . -name go.mod -not -path './.git/*' | sort); do \
-		dir=$$(dirname "$$mod"); out=$$(cd "$$dir" && $(GO) fix -diff ./...) || status=1; \
-		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
-	done; exit $$status
+	@test -f go.mod && find . -name go.mod -not -path './.git/*' -exec sh -c ' \
+		status=0; for mod do \
+			dir=$${mod%/*}; out=$$(cd "$$dir" && $(GO) fix -diff ./...) || status=1; \
+			if [ -n "$$out" ]; then printf "%s\n" "$$out"; status=1; fi; \
+		done; exit $$status' sh {} +
 
 cover: ## Run shuffled race tests and enforce the library coverage threshold
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
 	$(GO) test -race -count=1 -shuffle=on -coverpkg=. -coverprofile="$$tmp/coverage.out" ./...; \
-	total=$$($(GO) tool cover -func="$$tmp/coverage.out" | awk '/^total:/ { sub(/%/, "", $$NF); print $$NF }'); \
-	echo "coverage: $$total% (minimum $(COVER_MIN)%)"; \
-	awk -v total="$$total" -v min="$(COVER_MIN)" 'BEGIN { exit !(total >= min) }'
+	$(GO) tool cover -func="$$tmp/coverage.out" > "$$tmp/report"; \
+	awk -v min="$(COVER_MIN)" '/^total:/ { print "coverage: " $$NF " (minimum " min "%)"; ok = ($$NF+0 >= min) } END { exit !ok }' "$$tmp/report"
 
 examples: ## Start the HTTP example
 	$(GO) run ./examples/http
